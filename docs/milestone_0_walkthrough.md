@@ -531,6 +531,10 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** The pin is `dataset_info(repo).sha`, and it matched the `list_repo_commits` tip for both repos. FLORES+ is gated (`auto`); Hebrew Wikipedia is not. Direct dependency is `huggingface_hub` 0.36.2. `datasets` waits for M1.
 - **Command.** `py -3 -m pytest -q tests/test_data_manifest.py` — `6 passed in 0.03s`.
 - **Numbers.** None.
+- **WP0.4 (done).** New files: `src/hebtax/protocol.py`, `docs/PROTOCOL.md` (contract only), and `tests/test_protocol.py`.
+- **Decision.** `split_words` expects an already normalized sentence and `str.split()` drops empty pieces; tests also pin apostrophe, geresh, niqqud, the fi ligature, punctuation kept by normalize, an inserted internal space, and NFC on the decoded side. Format characters, maqaf, and the second `ADD_SPECIAL_TOKENS` in `scripts/check_pairs.py` wait.
+- **Command.** `py -3 -m pytest -q tests/test_protocol.py` — `14 passed in 0.02s`.
+- **Numbers.** None.
 
 <!--
 - **WP0.x (done).** What changed, by file.
