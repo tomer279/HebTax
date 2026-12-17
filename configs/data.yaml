@@ -1,0 +1,18 @@
+parallel:
+  repo: openlanguagedata/flores_plus
+  revision: "cc95975e3c0cf80679291780d5f9ce9eb73ba2de"
+  license: CC-BY-SA-4.0
+  gated: true
+  hebrew_config: heb_Hebr
+  english_config: eng_Latn
+  text_field: text
+  id_field: id
+  claim_split: devtest
+  dev_split: dev
+native:
+  repo: wikimedia/wikipedia
+  config: 20231101.he
+  revision: "b04c8d1ceb2f5cd4588862100d08de323dccfbaa"
+  license: "CC BY-SA 3.0 and GFDL (HF card for 20231101.he)"
+  split: train
+  seed: 0

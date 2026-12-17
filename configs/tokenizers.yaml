@@ -1,0 +1,97 @@
+tokenizers:
+  - id: o200k_base
+    family: openai
+    loader: tiktoken
+    source: o200k_base
+    revision: null
+    vocab_size: 200019
+    pair_with: null
+    notes: "tiktoken 0.14.0 model.py. Exact: o1, o3, o4-mini, gpt-5, gpt-4.1, gpt-4o. Prefixes: o1-, o3-, o4-mini-, gpt-5, gpt-4.5-, gpt-4.1-, chatgpt-4o-, gpt-4o-, ft:gpt-4o. gpt-oss- uses o200k_harmony and is not a row."
+  - id: cl100k_base
+    family: openai
+    loader: tiktoken
+    source: cl100k_base
+    revision: null
+    vocab_size: 100277
+    pair_with: null
+    notes: "tiktoken 0.14.0 model.py. Exact: gpt-4, gpt-3.5-turbo, gpt-3.5, gpt-35-turbo, davinci-002, babbage-002, text-embedding-ada-002, text-embedding-3-small, text-embedding-3-large. Prefixes: gpt-4-, gpt-3.5-turbo-, gpt-35-turbo-, ft:gpt-4, ft:gpt-3.5-turbo, ft:davinci-002, ft:babbage-002."
+  - id: llama3_1_8b
+    family: llama
+    loader: hf
+    source: meta-llama/Llama-3.1-8B
+    revision: "d04e592bb4f6aa9cfee91e2e20afa771667e1d4b"
+    vocab_size: 128256
+    pair_with: null
+    notes: ""
+  - id: qwen3_1_7b
+    family: qwen
+    loader: hf
+    source: Qwen/Qwen3-1.7B
+    revision: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+    vocab_size: 151669
+    pair_with: null
+    notes: ""
+  - id: gemma3_4b
+    family: gemma
+    loader: hf
+    source: google/gemma-3-4b-pt
+    revision: "cc012e0a6d0787b4adcc0fa2c4da74402494554d"
+    vocab_size: 262145
+    pair_with: null
+    notes: ""
+  - id: mistral_7b_v0_1
+    family: mistral
+    loader: hf
+    source: mistralai/Mistral-7B-v0.1
+    revision: "27d67f1b5f57dc0953326b2601d68371d40ea8da"
+    vocab_size: 32000
+    pair_with: null
+    notes: ""
+  - id: mistral_small_3_1
+    family: mistral
+    loader: hf
+    source: mistralai/Mistral-Small-3.1-24B-Base-2503
+    revision: "ba6496e3dce1d0bdc93848804b1d4b9d5f3c57bc"
+    vocab_size: 131072
+    pair_with: null
+    notes: ""
+  - id: nemotron_nano_12b_v2
+    family: nvidia
+    loader: hf
+    source: nvidia/NVIDIA-Nemotron-Nano-12B-v2-Base
+    revision: "78dc93a79e2533922ac8ad2c16f79b7fb747970d"
+    vocab_size: 131072
+    pair_with: null
+    notes: ""
+  - id: dictalm_2_0
+    family: dicta
+    loader: hf
+    source: dicta-il/dictalm2.0
+    revision: "f8ab3208e95a7b44a9a2fbb9bbbdd8ea11be509d"
+    vocab_size: 33152
+    pair_with: mistral_7b_v0_1
+    notes: ""
+  - id: dictalm_3_0_24b
+    family: dicta
+    loader: hf
+    source: dicta-il/DictaLM-3.0-24B-Base
+    revision: "6efc92259da9a242b937f9af3a099c18d3a127cb"
+    vocab_size: 131072
+    pair_with: mistral_small_3_1
+    notes: ""
+  - id: dictalm_3_0_12b
+    family: dicta
+    loader: hf
+    source: dicta-il/DictaLM-3.0-Nemotron-12B-Base
+    revision: "6e9b054c8d05731572504d6e840974f1ee470208"
+    vocab_size: 131072
+    pair_with: nemotron_nano_12b_v2
+    notes: ""
+  - id: dictalm_3_0_1_7b
+    family: dicta
+    loader: hf
+    source: dicta-il/DictaLM-3.0-1.7B-Base
+    revision: "b0bdc0d1b236f60ea99a2b844745d2b3d199ad66"
+    vocab_size: 151669
+    pair_with: qwen3_1_7b
+    notes: ""
