@@ -456,6 +456,11 @@ exit checklist in §0 is ticked.
 
 Filled by the WP-close step. One block per finished WP.
 
+- **WP1.1 (done).** New files: `src/hebtax/tokenizers.py` and `tests/test_tokenizers.py`. Edited `src/hebtax/__init__.py` and `pyproject.toml` to version `0.1.0`.
+- **Decision.** HF rows load through a local `snapshot_download` path so `from_pretrained` does not call the Hub. Decode keeps special-token text and passes `clean_up_tokenization_spaces=False`. Refusal is `ValueError`. `vocab_size` is measured with the M0 definitions. The 12B pattern note is in §2.
+- **Command.** `py -3 -m pytest -q tests/test_tokenizers.py` — `13 passed in 21.48s`. `py -3 -m pytest -q` — `54 passed in 22.34s`.
+- **Numbers.** None.
+
 <!--
 - **WP1.x (done).** What changed, by file.
 - **Decision.** Choices made where the spec was silent.
