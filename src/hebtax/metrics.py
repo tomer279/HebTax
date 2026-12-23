@@ -1,6 +1,8 @@
-"""Parallel ratios, bootstrap intervals, language-internal rates, and verdicts.
+"""Parallel ratios, bootstrap intervals, language-internal rates, verdicts,
+and ablation helpers.
 
-Pure functions over count arrays. Callers pass already-counted values.
+Pure functions over count arrays, ratios, and sentence strings. Callers
+pass already-counted values. `normalize_nfd` also accepts raw text.
 
 Exports
 -------
@@ -28,7 +30,15 @@ verdict_ratio
     H1 verdict against boundary 1.0.
 verdict_delta
     H2/H3 verdict against boundary 0.
+normalize_nfd
+    NFD, then ``str.strip``.
+replace_geresh
+    Hebrew geresh and gershayim to ASCII quotes.
+delta_r
+    Ablation ``R`` minus the NFC claim ``R``.
 """
+
+import unicodedata
 
 import numpy as np
 
@@ -44,6 +54,11 @@ PAIR_EN_INDEX = 1
 VERDICT_CONFIRMED = "confirmed"
 VERDICT_UNCLEAR = "unclear"
 VERDICT_REJECTED = "rejected"
+NFD_FORM = "NFD"
+GERESH = "\u05f3"
+GERSHAYIM = "\u05f4"
+ASCII_APOSTROPHE = "'"
+ASCII_QUOTE = '"'
 
 
 def _as_1d(values, label: str) -> np.ndarray:
@@ -636,3 +651,122 @@ def verdict_delta(ci_low, ci_high) -> str:
     """
     confirmed_below = True
     return _verdict(ci_low, ci_high, DELTA_BOUNDARY, confirmed_below)
+
+
+def _require_text(text, label: str) -> str:
+    """Return ``text`` after checking that it is a string.
+
+    Parameters
+    ----------
+    text
+        Candidate sentence.
+    label : str
+        Name used in the error message.
+
+    Returns
+    -------
+    str
+        The same string.
+
+    Raises
+    ------
+    ValueError
+        ``text`` is not a ``str``.
+    """
+    if not isinstance(text, str):
+        raise ValueError(f"{label} must be a string")
+    return text
+
+
+def _require_ratio_value(value, label: str) -> float:
+    """Return ``value`` as a finite float.
+
+    Parameters
+    ----------
+    value
+        Candidate ratio.
+    label : str
+        Name used in the error message.
+
+    Returns
+    -------
+    float
+        The ratio as a Python float.
+
+    Raises
+    ------
+    ValueError
+        ``value`` is a bool, not a real number, or not finite.
+    """
+    if isinstance(value, bool) or not isinstance(
+        value,
+        (int, float, np.integer, np.floating),
+    ):
+        raise ValueError(f"{label} must be a real number")
+    number = float(value)
+    if not np.isfinite(number):
+        raise ValueError(f"{label} must be finite")
+    return number
+
+
+def normalize_nfd(text: str) -> str:
+    """Return the sentence in NFD with edge whitespace removed.
+
+    Internal whitespace stays. The caller may pass raw text or a sentence
+    already passed through ``normalize_sentence``.
+
+    Parameters
+    ----------
+    text : str
+        One sentence for the NFD ablation.
+
+    Returns
+    -------
+    str
+        The NFD sentence with edge whitespace stripped.
+    """
+    sentence = _require_text(text, "text")
+    return unicodedata.normalize(NFD_FORM, sentence).strip()
+
+
+def replace_geresh(text: str) -> str:
+    """Return ``text`` with Hebrew geresh and gershayim as ASCII quotes.
+
+    U+05F3 becomes ``'``. U+05F4 becomes ``"``. Other characters stay.
+    The caller passes the NFC Hebrew sentence.
+
+    Parameters
+    ----------
+    text : str
+        One already-normalized sentence.
+
+    Returns
+    -------
+    str
+        The sentence with those two characters replaced.
+    """
+    sentence = _require_text(text, "text")
+    return sentence.replace(GERESH, ASCII_APOSTROPHE).replace(
+        GERSHAYIM,
+        ASCII_QUOTE,
+    )
+
+
+def delta_r(r_ablation, r_base) -> float:
+    """Return ablation ``R`` minus the NFC claim ``R``.
+
+    Parameters
+    ----------
+    r_ablation
+        Corpus ratio under the ablation normalizer.
+    r_base
+        Corpus ratio under the NFC claim path.
+
+    Returns
+    -------
+    float
+        ``r_ablation − r_base``.
+    """
+    ablation = _require_ratio_value(r_ablation, "r_ablation")
+    base = _require_ratio_value(r_base, "r_base")
+    return ablation - base
