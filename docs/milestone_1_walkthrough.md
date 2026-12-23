@@ -461,6 +461,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Command.** `py -3 -m pytest -q tests/test_tokenizers.py` — `13 passed in 21.48s`. `py -3 -m pytest -q` — `54 passed in 22.34s`.
 - **Numbers.** None.
 
+- **WP1.2 (done).** New files: `src/hebtax/metrics.py` and `tests/test_metrics.py`. Edited `pyproject.toml` to add `numpy`.
+- **Decision.** Invalid or NaN CIs raise `ValueError`. `bootstrap_delta_ci` takes each side as `(tokens_he, tokens_en)`. `split_word_share` takes per-word overlap counts. `chars_per_token` also serves bytes per token. The round-trip count moves to WP1.4, because it needs encode and decode.
+- **Command.** `py -3 -m pytest -q tests/test_metrics.py` — `29 passed in 0.20s`. `py -3 -m pytest -q` — `83 passed in 26.51s`.
+- **Numbers.** None.
+
 <!--
 - **WP1.x (done).** What changed, by file.
 - **Decision.** Choices made where the spec was silent.
