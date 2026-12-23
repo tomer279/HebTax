@@ -1,6 +1,6 @@
 # Milestone 1 Walkthrough — Headline table
 
-**Status:** NOT STARTED (walkthrough written 2026-12-23)
+**Status:** CLOSED (walkthrough closed 2026-12-23)
 **Plan reference:** `plan.md`, section "M1: The Headline Table (parallel track)"
 **This file is the lock.** There is no `ASSUMPTIONS.md`. When a later step
 asks for the milestone's assumptions, read this file.
@@ -16,27 +16,28 @@ confidence intervals, pair comparisons, ablations, and H1–H4 verdicts.
 
 ### Goal
 
-Leave a frozen `artifacts/m1/table_m1.csv` covering every registry row (or a
+Leave a frozen `artifacts/m1_final/table_m1.csv` covering every registry row (or a
 listed skip reason), with CIs, pair rows, H1–H4 verdicts, and
 `docs/m1_results.md`.
 
 ### Exit checklist
 
-- [ ] `src/hebtax/tokenizers.py` — `count`, `encode`, `decode`, `meta`
-- [ ] `src/hebtax/metrics.py` — ratio, bootstrap CI, paired comparison,
+- [x] `src/hebtax/tokenizers.py` — `count`, `encode`, `decode`, `meta`
+- [x] `src/hebtax/metrics.py` — ratio, bootstrap CI, paired comparison,
       language-internal metrics, round-trip count
-- [ ] `src/hebtax/data.py` — pinned FLORES+ load, join on `id`
-- [ ] `configs/m1.yaml` — seed, `n_boot`, split, paths
-- [ ] `artifacts/m1/table_m1.csv` — every registry id, or a skip reason
-- [ ] `artifacts/m1/pairs_m1.csv` — `pair_with` rows and the six H3 pairs
-- [ ] `artifacts/m1/counts_per_sentence.parquet` — ids and counts, no text
-- [ ] `artifacts/m1/run_meta.json` — git hash, library versions, revisions,
+- [x] `src/hebtax/data.py` — pinned FLORES+ load, join on `id`
+- [x] `configs/m1.yaml` — seed, `n_boot`, split, paths
+- [x] `artifacts/m1_final/table_m1.csv` — every registry id, or a skip reason
+- [x] `artifacts/m1_final/pairs_m1.csv` — `pair_with` rows and the six H3 pairs
+- [x] `artifacts/m1_final/counts_per_sentence.parquet` — ids and counts, no text
+- [x] `artifacts/m1_final/run_meta.json` — git hash, library versions, revisions,
       dataset revision, seed, runtime
-- [ ] Figures: ratio bar chart with CIs; per-sentence ratio distribution
-- [ ] `docs/m1_results.md` — table, H1–H4 verdicts, round-trip failures,
+- [x] Figures: ratio bar chart with CIs; per-sentence ratio distribution
+      (`artifacts/m1_final/`)
+- [x] `docs/m1_results.md` — table, H1–H4 verdicts, round-trip failures,
       what the table does not say
-- [ ] `py -3 -m pytest -q` green
-- [ ] This walkthrough's close log has one entry per WP
+- [x] `py -3 -m pytest -q` green
+- [x] This walkthrough's close log has one entry per WP
 
 ### Proving check
 
@@ -481,6 +482,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** The runner reads adapter internals for batch ids, offsets, UNK, and pieces. tiktoken offsets use token bytes mapped to characters, because prefix decode emits U+FFFD on split Hebrew letters. A lone `▁` covers no character. `--smoke` always writes `artifacts/m1_smoke/`. `table_m1.csv` is written last. Any load failure is a skip. The first claim folder `artifacts/m1/` was deleted and rewritten after the tiktoken offset fix; that bypassed the freeze rule. Review fixes were rerun into `artifacts/m1_rerun_wp14/`. The traced claim table is `artifacts/m1_final/` from commit `7861977`, `git_dirty: false`. WP1.5 reads that folder.
 - **Command.** `py -3 -m pytest -q tests/test_m1_runner.py tests/test_m1_runner_extra.py` — `16 passed`. `py -3 -m pytest -q` — `115 passed in 31.33s`. `py -3 scripts/fetch_data.py` — `dev 997 card 997`, `devtest 1012 card 1012`. `py -3 scripts/run_m1_counts.py --config configs/m1.yaml --output-dir artifacts/m1_final`.
 - **Numbers.** Claim-split R: `o200k_base` 1.483310, `cl100k_base` 3.643257, `llama3_1_8b` 3.644732, `qwen3_1_7b` 1.473806, `gemma3_4b` 1.733237, `mistral_7b_v0_1` 3.409008, `mistral_small_3_1` 1.631832, `nemotron_nano_12b_v2` 1.631832, `dictalm_2_0` 1.529853, `dictalm_3_0_24b` 1.631832, `dictalm_3_0_12b` 1.631832, `dictalm_3_0_1_7b` 1.473806. R matched the earlier claim runs. Smoke numbers are not claims.
+
+- **WP1.5 (done).** New files: `docs/m1_results.md`, `tests/test_m1_results.py`, and `tests/test_m1_results_extra.py`.
+- **Decision.** The doc is written from `artifacts/m1_final/`. Displayed ratios use six decimal places. H1, H2, and H3 are confirmed. H4 is not applicable. The 12B pair matched on all 1,012 sentences. The geresh ablation was not tested on this split.
+- **Command.** `py -3 -m pytest -q tests/test_m1_results.py tests/test_m1_results_extra.py` — `10 passed in 0.06s`. `py -3 -m pytest -q` — `125 passed in 35.47s`.
+- **Numbers.** Claim-split R and 95% CI: `o200k_base` 1.483310 [1.470115, 1.497111], `cl100k_base` 3.643257 [3.604382, 3.681864], `llama3_1_8b` 3.644732 [3.606322, 3.683395], `qwen3_1_7b` 1.473806 [1.460089, 1.488038], `gemma3_4b` 1.733237 [1.716622, 1.750082], `mistral_7b_v0_1` 3.409008 [3.371177, 3.445519], `mistral_small_3_1` 1.631832 [1.616619, 1.646668], `nemotron_nano_12b_v2` 1.631832 [1.616619, 1.646668], `dictalm_2_0` 1.529853 [1.515959, 1.544322], `dictalm_3_0_24b` 1.631832 [1.616619, 1.646668], `dictalm_3_0_12b` 1.631832 [1.616619, 1.646668], `dictalm_3_0_1_7b` 1.473806 [1.460089, 1.488038].
 
 <!--
 - **WP1.x (done).** What changed, by file.
