@@ -2,7 +2,7 @@
 name = "hebtax"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["PyYAML", "transformers", "tiktoken", "huggingface_hub", "numpy"]
+dependencies = ["PyYAML", "transformers", "tiktoken", "huggingface_hub", "numpy", "datasets", "pandas", "pyarrow", "matplotlib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,7 @@
+tokenizers: configs/tokenizers.yaml
+data: configs/data.yaml
+pair_check: configs/pair_check.yaml
+split: devtest
+seed: 0
+n_boot: 2000
+output_dir: artifacts/m1
