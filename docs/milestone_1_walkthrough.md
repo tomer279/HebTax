@@ -126,6 +126,8 @@ The plan is silent on these. They are the contract. M0 locks in
 
 **2026-12-23, before any FLORES encode.** NFC and NFD give the same string for Hebrew, including niqqud and presentation forms. The NFD `delta_R` therefore reflects only non-Hebrew characters, mainly accented Latin, on either side. It is not reported as a Hebrew effect. At the pinned revisions, `qwen3_1_7b` and `dictalm_3_0_1_7b` encode composed and decomposed `é` the same, so their NFD `delta_R` is expected to be about 0. WP1.4 records how many sentences each ablation changes, per language, in `run_meta.json`.
 
+**2026-12-23, after the WP1.4 claim rerun.** WP1.5 reads `artifacts/m1_final/`. The walkthrough still names `artifacts/m1/` as the default claim folder. That first folder is frozen and is not the table WP1.5 uses.
+
 ---
 
 ## 3. Registry and data M1 inherits
@@ -474,6 +476,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** `normalize_nfd` is NFD then strip and accepts raw text. `replace_geresh` only swaps U+05F3 and U+05F4. `delta_r` is ablation minus base. Non-strings, bools, and non-finite ratios raise `ValueError`. The NFD delta is not a Hebrew effect.
 - **Command.** `py -3 -m pytest -q tests/test_ablations.py tests/test_ablations_extra.py tests/test_metrics.py` — `45 passed in 0.20s`. `py -3 -m pytest -q` — `99 passed in 20.53s`.
 - **Numbers.** None.
+
+- **WP1.4 (done).** New files: `src/hebtax/data.py`, `src/hebtax/report.py`, `scripts/fetch_data.py`, `scripts/run_m1_counts.py`, `configs/m1.yaml`, `tests/test_m1_runner.py`, and `tests/test_m1_runner_extra.py`. Edited `pyproject.toml` to add `datasets`, `pandas`, `pyarrow`, and `matplotlib`.
+- **Decision.** The runner reads adapter internals for batch ids, offsets, UNK, and pieces. tiktoken offsets use token bytes mapped to characters, because prefix decode emits U+FFFD on split Hebrew letters. A lone `▁` covers no character. `--smoke` always writes `artifacts/m1_smoke/`. `table_m1.csv` is written last. Any load failure is a skip. The first claim folder `artifacts/m1/` was deleted and rewritten after the tiktoken offset fix; that bypassed the freeze rule. Review fixes were rerun into `artifacts/m1_rerun_wp14/`. The traced claim table is `artifacts/m1_final/` from commit `7861977`, `git_dirty: false`. WP1.5 reads that folder.
+- **Command.** `py -3 -m pytest -q tests/test_m1_runner.py tests/test_m1_runner_extra.py` — `16 passed`. `py -3 -m pytest -q` — `115 passed in 31.33s`. `py -3 scripts/fetch_data.py` — `dev 997 card 997`, `devtest 1012 card 1012`. `py -3 scripts/run_m1_counts.py --config configs/m1.yaml --output-dir artifacts/m1_final`.
+- **Numbers.** Claim-split R: `o200k_base` 1.483310, `cl100k_base` 3.643257, `llama3_1_8b` 3.644732, `qwen3_1_7b` 1.473806, `gemma3_4b` 1.733237, `mistral_7b_v0_1` 3.409008, `mistral_small_3_1` 1.631832, `nemotron_nano_12b_v2` 1.631832, `dictalm_2_0` 1.529853, `dictalm_3_0_24b` 1.631832, `dictalm_3_0_12b` 1.631832, `dictalm_3_0_1_7b` 1.473806. R matched the earlier claim runs. Smoke numbers are not claims.
 
 <!--
 - **WP1.x (done).** What changed, by file.
