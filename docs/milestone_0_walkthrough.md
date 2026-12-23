@@ -535,6 +535,10 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** `split_words` expects an already normalized sentence and `str.split()` drops empty pieces; tests also pin apostrophe, geresh, niqqud, the fi ligature, punctuation kept by normalize, an inserted internal space, and NFC on the decoded side. Format characters, maqaf, and the second `ADD_SPECIAL_TOKENS` in `scripts/check_pairs.py` wait.
 - **Command.** `py -3 -m pytest -q tests/test_protocol.py` — `14 passed in 0.02s`.
 - **Numbers.** None.
+- **WP0.5 (done).** Edited `docs/PROTOCOL.md` with H1–H4, the verdict rule, the sanity anchors, and the §6 guess table. New file: `tests/test_hypotheses.py`.
+- **Decision.** H1 and H3 population rules from §2 are in the doc. H4 says an identical regular vocab makes it not applicable at 1.0, and control strings do not decide that. The anchor ends "not divided into a fake R" instead of the walkthrough's note to itself. H2 and H4 have no stated difference sign. Extra sentences, and deleting the 2026-12-14 line, are not tested.
+- **Command.** `py -3 -m pytest -q` — `41 passed in 0.13s`.
+- **Numbers.** None.
 
 <!--
 - **WP0.x (done).** What changed, by file.
