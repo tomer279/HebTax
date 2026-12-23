@@ -124,6 +124,8 @@ The plan is silent on these. They are the contract. M0 locks in
 
 **2026-12-23, before any FLORES encode.** `dictalm_3_0_12b` ships the older `\p{L}+` splitting pattern, while its base `nemotron_nano_12b_v2` has the corrected one. Their regular vocab strings match, but some encodes differ (`'The'` is 4 tokens against 3). The M0 probes did not show this. The published files and the M0 record stay unchanged, and H4 stays `not applicable`. Any non-zero `delta_R` for this pair is reported as a finding.
 
+**2026-12-23, before any FLORES encode.** NFC and NFD give the same string for Hebrew, including niqqud and presentation forms. The NFD `delta_R` therefore reflects only non-Hebrew characters, mainly accented Latin, on either side. It is not reported as a Hebrew effect. At the pinned revisions, `qwen3_1_7b` and `dictalm_3_0_1_7b` encode composed and decomposed `é` the same, so their NFD `delta_R` is expected to be about 0. WP1.4 records how many sentences each ablation changes, per language, in `run_meta.json`.
+
 ---
 
 ## 3. Registry and data M1 inherits
@@ -235,7 +237,8 @@ counted tokenizer. No text columns.
 `git_hash`, `git_dirty`, `python`, library versions (`transformers`,
 `tiktoken`, `datasets`, `numpy`, `pandas`, `matplotlib`), `seed`, `n_boot`,
 `split`, `dataset_repo`, `dataset_revision`, tokenizer `id` → `revision`,
-`runtime_seconds`, `skipped`, `n_sentences`, `offset_align_fail`.
+`runtime_seconds`, `skipped`, `n_sentences`, `offset_align_fail`,
+`ablation_changed_sentences`.
 
 ### `docs/m1_results.md`
 
@@ -266,6 +269,7 @@ tests/
   test_tokenizers.py                     # WP1.1
   test_metrics.py                        # WP1.2
   test_ablations.py                      # WP1.3
+  test_ablations_extra.py                # WP1.3
   test_m1_runner.py                      # WP1.4
   test_m1_results.py                     # WP1.5
 ```
@@ -364,9 +368,9 @@ dataset.
 
 ### WP1.3 — Ablations
 
-**Files.** NEW: `tests/test_ablations.py`. EDIT: `src/hebtax/metrics.py`
-(or a small helper next to protocol — prefer functions in `metrics.py` that
-take already-normalized strings). No FLORES.
+**Files.** NEW: `tests/test_ablations.py`, `tests/test_ablations_extra.py`.
+EDIT: `src/hebtax/metrics.py` (or a small helper next to protocol — prefer
+functions in `metrics.py` that take already-normalized strings). No FLORES.
 
 - `normalize_nfd(text: str) -> str` — NFD, then `str.strip()`
 - `replace_geresh(text: str) -> str` — U+05F3 → `'`, U+05F4 → `"`
@@ -383,7 +387,7 @@ take already-normalized strings). No FLORES.
 
 **Done when:** the tests pass. No ablation CSV yet.
 
-**Command.** `py -3 -m pytest -q tests/test_ablations.py tests/test_metrics.py`
+**Command.** `py -3 -m pytest -q tests/test_ablations.py tests/test_ablations_extra.py tests/test_metrics.py`
 
 ### WP1.4 — Run and report
 
@@ -464,6 +468,11 @@ Filled by the WP-close step. One block per finished WP.
 - **WP1.2 (done).** New files: `src/hebtax/metrics.py` and `tests/test_metrics.py`. Edited `pyproject.toml` to add `numpy`.
 - **Decision.** Invalid or NaN CIs raise `ValueError`. `bootstrap_delta_ci` takes each side as `(tokens_he, tokens_en)`. `split_word_share` takes per-word overlap counts. `chars_per_token` also serves bytes per token. The round-trip count moves to WP1.4, because it needs encode and decode.
 - **Command.** `py -3 -m pytest -q tests/test_metrics.py` — `29 passed in 0.20s`. `py -3 -m pytest -q` — `83 passed in 26.51s`.
+- **Numbers.** None.
+
+- **WP1.3 (done).** Edited `src/hebtax/metrics.py` with `normalize_nfd`, `replace_geresh`, and `delta_r`. New files: `tests/test_ablations.py` and `tests/test_ablations_extra.py`. Added the NFD/Hebrew note in §2 and `ablation_changed_sentences` in §5.
+- **Decision.** `normalize_nfd` is NFD then strip and accepts raw text. `replace_geresh` only swaps U+05F3 and U+05F4. `delta_r` is ablation minus base. Non-strings, bools, and non-finite ratios raise `ValueError`. The NFD delta is not a Hebrew effect.
+- **Command.** `py -3 -m pytest -q tests/test_ablations.py tests/test_ablations_extra.py tests/test_metrics.py` — `45 passed in 0.20s`. `py -3 -m pytest -q` — `99 passed in 20.53s`.
 - **Numbers.** None.
 
 <!--
