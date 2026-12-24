@@ -493,6 +493,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Command.** `py -3 -m pytest -q` — `173 passed in 44.35s`. `py -3 scripts/run_m2_domains.py --config configs/m2.yaml --cost-only`.
 - **Numbers.** Price date `2026-12-24`, FX `3.309`. Worked scenario on `gpt-4o-mini`: English ₪595.62, Hebrew ₪883.49. No live `cl100k_base` API row.
 
+- **WP2.4 (skipped).** Optional Anthropic and Google token counts were not run. No `api_m2.csv` was written. Open-tokenizer tables are unchanged.
+- **Decision.** WP2.4 is skipped. Anthropic and Google stay out of the price file and the cost table.
+- **Command.** None.
+- **Numbers.** None.
+
 <!--
 - **WP2.x (done).** What changed, by file.
 - **Decision.** Choices made where the spec was silent.
