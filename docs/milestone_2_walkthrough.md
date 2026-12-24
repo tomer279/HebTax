@@ -141,6 +141,11 @@ sentences with missing references: 191 of the 200 legal passages started
 with stray punctuation. Decided before any claim encode. The
 publication-citation block (`ח:פתיח-התחלה` to `ח:סוגר`) is removed whole.
 
+**2026-12-24, claim folder.** The M2 claim folder is `artifacts/m2_final/`.
+Where this file says `artifacts/m2/` for a claim table, read
+`artifacts/m2_final/`. WP2.3 adds its tables there without recounting the
+domains.
+
 ---
 
 ## 3. What M2 inherits
@@ -477,6 +482,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** Law-reference templates keep their display text, and the publication-citation block is dropped whole. Code-mixed is drawn from eligible passages only. Niqqud text is normalized and is not cut a second time. Direct namespace-0 medical category members were frozen on 2026-12-23. Talk-signature cleanup has not been tried on real pages.
 - **Command.** `py -3 -m pytest -q tests/test_m2_data.py tests/test_data_manifest.py` — `18 passed in 0.20s`. `py -3 scripts/fetch_m2_data.py`.
 - **Numbers.** Accepted passages: encyclopedic 200, news 200, legal 200, medical 138 (shortfall 62), code-mixed 200, niqqud 200. Conversational skipped: talk dump HTTP 404. These counts are not token claims.
+
+- **WP2.2 (done).** New files: `configs/m2.yaml`, `scripts/run_m2_domains.py`, `tests/test_m2_domains.py`, and `tests/test_m2_domains_extra.py`. Edited `src/hebtax/metrics.py` and `src/hebtax/report.py`.
+- **Decision.** The runner reads `data/m2/*.jsonl` and refuses a missing cache or a length that does not match `fetch_counts.json`. An unpaired niqqud id raises. Domain slices never produce R. `artifacts/m2/` came from uncommitted code on `m2/wp2.1-domains`. WP2.3 reads `artifacts/m2_final/` and writes its cost tables there.
+- **Command.** `py -3 -m pytest -q tests/test_m2_domains.py tests/test_m2_domains_extra.py` — `17 passed`. `py -3 scripts/run_m2_domains.py --config configs/m2.yaml --smoke`. `py -3 scripts/run_m2_domains.py --config configs/m2.yaml --output-dir artifacts/m2_final`.
+- **Numbers.** Claim passages: encyclopedic 200, news 200, legal 200, medical 138, conversational 0 (skip), code-mixed 200, niqqud 200. All 12 tokenizers loaded. Smoke used 8 passages per loaded domain. Smoke numbers are not claims.
 
 <!--
 - **WP2.x (done).** What changed, by file.
