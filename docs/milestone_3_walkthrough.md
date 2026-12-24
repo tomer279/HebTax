@@ -1,6 +1,6 @@
 # Milestone 3 Walkthrough — Wall time on the Radeon 780M
 
-**Status:** IN PROGRESS (WP3.2 closed 2026-12-24)
+**Status:** CLOSED (walkthrough closed 2026-12-24)
 **Plan reference:** `plan.md`, section "M3: Wall Time on My Own Hardware (Radeon 780M)"
 **This file is the lock.** There is no `ASSUMPTIONS.md`. When a later step
 asks for the milestone's assumptions, read this file.
@@ -32,14 +32,14 @@ model in the pair.
       tokens/s, median and range, ≥ 5 repetitions
 - [x] `artifacts/m3/time_per_content_m3.csv` — prefill seconds per 100
       sentences, Hebrew and English, per model
-- [ ] `artifacts/m3/generation_m3.csv` — labeled generation-time estimate
+- [x] `artifacts/m3/generation_m3.csv` — labeled generation-time estimate
 - [x] `artifacts/m3/timings_per_sentence.parquet` — ids and timings, no text
 - [x] `artifacts/m3/run_meta.json` — git hash, library versions, revisions,
       llama.cpp pin, GGUF hashes, seed, runtime
-- [ ] `docs/m3_results.md` — claim checklist, backend label, what the
+- [x] `docs/m3_results.md` — claim checklist, backend label, what the
       tables do not say
 - [x] `py -3 -m pytest -q` green
-- [ ] This walkthrough's close log has one entry per WP
+- [x] This walkthrough's close log has one entry per WP
 
 ### Proving check
 
@@ -109,7 +109,7 @@ The plan is silent on these. They are the contract. M0 locks in
 | Context size | 2048. FLORES sentences fit. |
 | Generation estimate | `hebrew_tokens = L_en × R`, `seconds = hebrew_tokens / tg_median`. `L_en = 200`, matching M2 `L_out`. `R` is the M1 point estimate from `artifacts/m1_final/table_m1.csv` for that model's tokenizer. English estimate uses `L_en / tg_median`. Every row is labeled `estimate`. This is not a measured Hebrew answer. |
 | R values used | `mistral_7b_v0_1` `R = 3.409008`; `dictalm_2_0` `R = 1.529853`. WP3.3 copies the full CSV floats. |
-| Frozen folder | `--bench-only` refuses when `artifacts/m3/throughput_m3.csv` already exists. The time path refuses when `artifacts/m3/time_per_content_m3.csv` already exists, and writes into the same claim folder without deleting the throughput table. A rerun uses a new folder named on the command line. |
+| Frozen folder | `--bench-only` refuses when `artifacts/m3/throughput_m3.csv` already exists. The time path refuses when `artifacts/m3/time_per_content_m3.csv` already exists, and writes into the same claim folder without deleting the throughput table. `--claims-only` refuses when `artifacts/m3/generation_m3.csv` already exists, and writes into the same claim folder without deleting the throughput or time-per-content tables. A rerun uses a new folder named on the command line. |
 | Smoke | `--smoke` forces split `dev`, times the first 8 joined ids, and writes `artifacts/m3_smoke/`. It does not write `artifacts/m3/`. Smoke numbers are not claims. |
 | No text in git | Timing parquet has `id` and numeric columns only. FLORES text stays in the local cache. |
 | Parser fixtures | Saved `llama-bench` JSON and one saved `/completion` timings object under `tests/fixtures/m3/`. Unit tests do not start llama.cpp and do not open FLORES. |
@@ -470,6 +470,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** Time-path freeze is `time_per_content_m3.csv`. The server runs with `--fit off`, `--no-cache-prompt`, and `--cache-ram 0`. Claim run commit is `f795d0d`. WP3.3 must add a mode that reads the frozen tables, because the default command now refuses.
 - **Command.** `py -3 -m pytest -q` — `207 passed in 45.87s`. `py -3 scripts/run_m3_timing.py --config configs/m3.yaml --smoke`. `py -3 scripts/run_m3_timing.py --config configs/m3.yaml`.
 - **Numbers.** Smoke `dev` n=8, not a claim: Mistral 29.546 / 56.051 s per 100 English/Hebrew; DictaLM 23.087 / 29.305. Claim `devtest` n=1012, Vulkan: Mistral 23.232 / 46.326, time ratio 1.994; DictaLM 22.533 / 23.897, time ratio 1.061.
+
+- **WP3.3 (done).** New files: `docs/m3_results.md`, `tests/test_m3_results.py`, and `tests/test_m3_results_extra.py`. Edited `scripts/run_m3_timing.py`, `src/hebtax/timing.py`, and `src/hebtax/report.py`.
+- **Decision.** `--claims-only` is the frozen-table mode, and it refuses to run when `generation_m3.csv` exists. `run_meta.json` stays as the WP3.2 record, so it does not cover the estimate. Claims reads use `float_precision="round_trip"` so the full M1 `R` is copied.
+- **Command.** `py -3 scripts/run_m3_timing.py --config configs/m3.yaml --claims-only`. `py -3 -m pytest -q` — `232 passed in 58.07s`.
+- **Numbers.** Generation estimates, English / Hebrew: Mistral 12.099 / 41.245 s, DictaLM 13.205 / 20.202 s. These rows are labeled `estimate`.
 
 <!--
 - **WP3.x (done).** What changed, by file.
