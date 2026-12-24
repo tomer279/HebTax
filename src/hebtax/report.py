@@ -20,6 +20,8 @@ write_throughput
     Write ``throughput_m3.csv``.
 write_time_per_content
     Write ``time_per_content_m3.csv``.
+write_generation
+    Write ``generation_m3.csv``.
 write_counts_parquet
     Write id and count columns. A ``text`` column is refused.
 write_timings_parquet
@@ -48,6 +50,8 @@ THROUGHPUT_COLUMNS
     Throughput-table column order.
 TIME_PER_CONTENT_COLUMNS
     Time-per-content table column order.
+GENERATION_COLUMNS
+    Generation-estimate table column order.
 """
 
 import json
@@ -201,6 +205,17 @@ TIME_PER_CONTENT_COLUMNS = (
     "quant",
     "label",
 )
+GENERATION_COLUMNS = (
+    "id",
+    "pair_role",
+    "R",
+    "l_en",
+    "hebrew_tokens",
+    "tg_tps_median",
+    "english_seconds",
+    "hebrew_seconds",
+    "label",
+)
 RATIO_LINE = 1.0
 RATIO_FIGURE = "ratio_ci.png"
 SENTENCE_FIGURE = "sentence_ratio.png"
@@ -325,6 +340,19 @@ def write_time_per_content(path, rows) -> None:
         One mapping per model and language.
     """
     _write_csv(path, rows, TIME_PER_CONTENT_COLUMNS)
+
+
+def write_generation(path, rows) -> None:
+    """Write the M3 generation-estimate table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``generation_m3.csv``.
+    rows
+        One mapping per model.
+    """
+    _write_csv(path, rows, GENERATION_COLUMNS)
 
 
 def write_domains(path, rows) -> None:

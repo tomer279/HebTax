@@ -2,6 +2,7 @@
 
 ``--bench-only`` is the WP3.1 path and freezes on ``throughput_m3.csv``.
 The default path times FLORES and freezes on ``time_per_content_m3.csv``.
+``--claims-only`` reads the frozen tables and writes ``generation_m3.csv``.
 ``--smoke`` forces ``dev``, times the first 8 ids, and writes
 ``artifacts/m3_smoke/``.
 
@@ -42,14 +43,17 @@ from hebtax.protocol import (  # noqa: E402
     normalize_sentence,
 )
 from hebtax.report import (  # noqa: E402
+    write_generation,
     write_run_meta,
     write_throughput,
     write_time_per_content,
     write_timings_parquet,
 )
 from hebtax.timing import (  # noqa: E402
+    LABEL_ESTIMATE,
     TEST_PP512,
     TEST_TG128,
+    generation_estimate,
     median_range,
     parse_completion_timings,
     parse_llama_bench_json,
@@ -65,6 +69,7 @@ HARDWARE_NAME = "hardware_m3.json"
 THROUGHPUT_NAME = "throughput_m3.csv"
 SAMPLES_NAME = "throughput_samples_m3.json"
 TIME_TABLE_NAME = "time_per_content_m3.csv"
+GENERATION_NAME = "generation_m3.csv"
 TIMINGS_NAME = "timings_per_sentence.parquet"
 META_NAME = "run_meta.json"
 PAIR_ROLES = (("base_id", "base"), ("adapted_id", "adapted"))
@@ -86,6 +91,8 @@ TOKENIZE_PATH = "/tokenize"
 PROPS_PATH = "/props"
 PROBE_EN = "The child went to school."
 PROBE_HE = "הילד הלך לבית הספר."
+# The default pandas parser can move the last digit of a stored float.
+EXACT_FLOATS = "round_trip"
 LABEL_PREFILL = "prefill seconds per 100 sentences"
 LANG_EN = "en"
 LANG_HE = "he"
@@ -159,13 +166,15 @@ def _parse_args():
     Returns
     -------
     argparse.Namespace
-        ``config``, ``bench_only``, ``smoke``, and ``output_dir``.
+        ``config``, ``bench_only``, ``smoke``, ``claims_only``, and
+        ``output_dir``.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--bench-only", action="store_true")
     mode.add_argument("--smoke", action="store_true")
+    mode.add_argument("--claims-only", action="store_true")
     parser.add_argument("--output-dir")
     return parser.parse_args()
 
@@ -1714,12 +1723,129 @@ def _run_bench(args, config: dict) -> None:
     print(f"wrote {output_dir}")
 
 
+def _m1_ratio(table, model_id: str) -> float:
+    """Return the full M1 ``R`` for ``model_id``.
+
+    Parameters
+    ----------
+    table
+        M1 claim table.
+    model_id : str
+        Pair id.
+
+    Returns
+    -------
+    float
+        Point estimate ``R``.
+
+    Raises
+    ------
+    SystemExit
+        The id is absent, or its ``R`` is empty.
+    """
+    matched = table.loc[table["id"] == model_id, "R"]
+    if matched.empty or pd.isna(matched.iloc[0]):
+        raise SystemExit(f"missing M1 R for {model_id}")
+    return float(matched.iloc[0])
+
+
+def _tg_median(throughput, model_id: str) -> tuple[str, float]:
+    """Return ``pair_role`` and ``tg128`` median for ``model_id``.
+
+    Parameters
+    ----------
+    throughput
+        Throughput table.
+    model_id : str
+        Pair id.
+
+    Returns
+    -------
+    tuple[str, float]
+        Pair role and generation median.
+
+    Raises
+    ------
+    SystemExit
+        The ``tg128`` row is missing, skipped, or has no median.
+    """
+    rows = throughput.loc[
+        (throughput["id"] == model_id) & (throughput["test"] == TEST_TG128)
+    ]
+    if rows.empty:
+        raise SystemExit(f"missing {TEST_TG128} row for {model_id}")
+    row = rows.iloc[0]
+    skipped = row["skipped"]
+    if str(skipped).lower() in ("true", "1"):
+        raise SystemExit(f"{model_id} {TEST_TG128} skipped: {row['skip_reason']}")
+    median = row["tps_median"]
+    if pd.isna(median):
+        raise SystemExit(f"{model_id} {TEST_TG128} median is missing")
+    return str(row["pair_role"]), float(median)
+
+
+def _run_claims(args, config: dict) -> None:
+    """Write the labeled generation estimate from the frozen tables.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed flags.
+    config : dict
+        ``m3.yaml`` mapping.
+    """
+    output_dir = _output_dir(args, config)
+    generation_path = output_dir.joinpath(GENERATION_NAME)
+    # shortcut: claims-only freeze is generation_m3.csv; upgrade if a
+    # later lock names a different file.
+    if generation_path.is_file():
+        raise SystemExit(f"{generation_path} already exists")
+    throughput_path = output_dir.joinpath(THROUGHPUT_NAME)
+    time_path = output_dir.joinpath(TIME_TABLE_NAME)
+    if not throughput_path.is_file():
+        raise SystemExit(f"{throughput_path} is missing")
+    if not time_path.is_file():
+        raise SystemExit(f"{time_path} is missing")
+    m1_table = pd.read_csv(
+        _resolve(config["m1_table"]),
+        float_precision=EXACT_FLOATS,
+    )
+    throughput = pd.read_csv(throughput_path, float_precision=EXACT_FLOATS)
+    l_en = config["l_en"]
+    rows = []
+    for role_key, _pair_role in PAIR_ROLES:
+        model_id = config["pair"][role_key]
+        pair_role, tg_median = _tg_median(throughput, model_id)
+        ratio = _m1_ratio(m1_table, model_id)
+        hebrew_tokens, english_seconds, hebrew_seconds = generation_estimate(
+            l_en,
+            ratio,
+            tg_median,
+        )
+        rows.append({
+            "id": model_id,
+            "pair_role": pair_role,
+            "R": ratio,
+            "l_en": l_en,
+            "hebrew_tokens": hebrew_tokens,
+            "tg_tps_median": tg_median,
+            "english_seconds": english_seconds,
+            "hebrew_seconds": hebrew_seconds,
+            "label": LABEL_ESTIMATE,
+        })
+    write_generation(generation_path, rows)
+    print(f"wrote {generation_path}")
+
+
 def main() -> None:
-    """Bench or time the pair and write the matching artifacts."""
+    """Bench, time, or estimate the pair and write the matching artifacts."""
     args = _parse_args()
     config = _load_yaml(_resolve(args.config))
     if args.bench_only:
         _run_bench(args, config)
+        return
+    if args.claims_only:
+        _run_claims(args, config)
         return
     _run_timing(args, config)
 

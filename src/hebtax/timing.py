@@ -18,6 +18,10 @@ refuse_mixed_quant
     Raise when a pair's GGUF quant strings differ.
 generation_seconds
     Token count divided by generation tokens per second.
+generation_estimate
+    Hebrew tokens and generation seconds from ``L_en``, R, and tg median.
+LABEL_ESTIMATE
+    Generation-table label. Every estimate row uses this string.
 seconds_per_100
     Prefill seconds per 100 sentences from a millisecond sum.
 time_ratio
@@ -51,6 +55,7 @@ PROMPT_N_KEY = "prompt_n"
 TOKENS_EVALUATED_KEY = "tokens_evaluated"
 MS_PER_SECOND = 1000.0
 SENTENCES_PER_HEADLINE = 100
+LABEL_ESTIMATE = "estimate"
 
 
 def parse_llama_bench_json(text: str) -> list[dict]:
@@ -185,6 +190,44 @@ def _require_count(value, name: str) -> int:
     if count < 1:
         raise ValueError(f"{name} must be positive")
     return count
+
+
+def generation_estimate(l_en, ratio, tg_tps_median) -> tuple[float, float, float]:
+    """Return Hebrew tokens and generation-time estimates.
+
+    Parameters
+    ----------
+    l_en
+        English-equivalent output length.
+    ratio
+        M1 parallel ratio R.
+    tg_tps_median
+        ``tg128`` median tokens per second.
+
+    Returns
+    -------
+    tuple[float, float, float]
+        ``hebrew_tokens``, ``english_seconds``, ``hebrew_seconds``.
+
+    Raises
+    ------
+    ValueError
+        A value is a bool, ``l_en`` is not a positive integer, or a
+        rate or ratio is not a positive finite number.
+    """
+    if isinstance(ratio, bool) or isinstance(tg_tps_median, bool):
+        raise ValueError("ratio and tg_tps_median must be numbers")
+    count = _require_count(l_en, "l_en")
+    scale = float(ratio)
+    # NaN is not <= 0, so a sign check alone would let it through.
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("ratio must be a positive finite number")
+    if not np.isfinite(float(tg_tps_median)):
+        raise ValueError("tg_tps_median must be a finite number")
+    hebrew_tokens = float(count) * scale
+    english_seconds = generation_seconds(count, tg_tps_median)
+    hebrew_seconds = generation_seconds(hebrew_tokens, tg_tps_median)
+    return hebrew_tokens, english_seconds, hebrew_seconds
 
 
 def parse_completion_timings(payload: dict) -> tuple[float, int]:
