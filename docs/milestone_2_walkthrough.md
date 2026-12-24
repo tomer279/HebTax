@@ -488,6 +488,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Command.** `py -3 -m pytest -q tests/test_m2_domains.py tests/test_m2_domains_extra.py` — `17 passed`. `py -3 scripts/run_m2_domains.py --config configs/m2.yaml --smoke`. `py -3 scripts/run_m2_domains.py --config configs/m2.yaml --output-dir artifacts/m2_final`.
 - **Numbers.** Claim passages: encyclopedic 200, news 200, legal 200, medical 138, conversational 0 (skip), code-mixed 200, niqqud 200. All 12 tokenizers loaded. Smoke used 8 passages per loaded domain. Smoke numbers are not claims.
 
+- **WP2.3 (done).** New files: `src/hebtax/cost.py`, `configs/prices_2026-12-24.yaml`, `docs/m2_results.md`, `tests/test_cost.py`, `tests/test_m2_results.py`, and `tests/test_m2_cost_extra.py`. Edited `scripts/run_m2_domains.py`, `configs/m2.yaml`, `src/hebtax/report.py`, and this walkthrough.
+- **Decision.** `--cost-only` writes cost tables into `artifacts/m2_final/` without recounting domains. Default domain runs stay as in WP2.2. Priced rows are still-listed Standard `o200k_base` models, including mini, nano, and pro. GPT-6, shut-down `cl100k_base` APIs, `gpt-5.3-codex`, and `gpt-5-search-api` stay out. The worked model is `gpt-4o-mini`. English word totals are recovered from `table_m1.csv`.
+- **Command.** `py -3 -m pytest -q` — `173 passed in 44.35s`. `py -3 scripts/run_m2_domains.py --config configs/m2.yaml --cost-only`.
+- **Numbers.** Price date `2026-12-24`, FX `3.309`. Worked scenario on `gpt-4o-mini`: English ₪595.62, Hebrew ₪883.49. No live `cl100k_base` API row.
+
 <!--
 - **WP2.x (done).** What changed, by file.
 - **Decision.** Choices made where the spec was silent.
