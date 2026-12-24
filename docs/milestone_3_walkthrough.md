@@ -1,6 +1,6 @@
 # Milestone 3 Walkthrough — Wall time on the Radeon 780M
 
-**Status:** NOT STARTED (walkthrough written 2026-12-24)
+**Status:** IN PROGRESS (WP3.2 closed 2026-12-24)
 **Plan reference:** `plan.md`, section "M3: Wall Time on My Own Hardware (Radeon 780M)"
 **This file is the lock.** There is no `ASSUMPTIONS.md`. When a later step
 asks for the milestone's assumptions, read this file.
@@ -25,20 +25,20 @@ model in the pair.
 
 ### Exit checklist
 
-- [ ] `configs/m3.yaml` — pair ids, quant, llama.cpp pin, seed, paths
-- [ ] `artifacts/m3/hardware_m3.json` — CPU, RAM, UMA, driver, llama.cpp
+- [x] `configs/m3.yaml` — pair ids, quant, llama.cpp pin, seed, paths
+- [x] `artifacts/m3/hardware_m3.json` — CPU, RAM, UMA, driver, llama.cpp
       commit, backend, threads, quantization, power mode
-- [ ] `artifacts/m3/throughput_m3.csv` — prompt-processing and generation
+- [x] `artifacts/m3/throughput_m3.csv` — prompt-processing and generation
       tokens/s, median and range, ≥ 5 repetitions
-- [ ] `artifacts/m3/time_per_content_m3.csv` — prefill seconds per 100
+- [x] `artifacts/m3/time_per_content_m3.csv` — prefill seconds per 100
       sentences, Hebrew and English, per model
 - [ ] `artifacts/m3/generation_m3.csv` — labeled generation-time estimate
-- [ ] `artifacts/m3/timings_per_sentence.parquet` — ids and timings, no text
-- [ ] `artifacts/m3/run_meta.json` — git hash, library versions, revisions,
+- [x] `artifacts/m3/timings_per_sentence.parquet` — ids and timings, no text
+- [x] `artifacts/m3/run_meta.json` — git hash, library versions, revisions,
       llama.cpp pin, GGUF hashes, seed, runtime
 - [ ] `docs/m3_results.md` — claim checklist, backend label, what the
       tables do not say
-- [ ] `py -3 -m pytest -q` green
+- [x] `py -3 -m pytest -q` green
 - [ ] This walkthrough's close log has one entry per WP
 
 ### Proving check
@@ -465,6 +465,11 @@ Filled by the WP-close step. One block per finished WP.
 - **Decision.** Pin is `v1.2.0` / `b13368`, commit `7b923e60a` from `llama-bench`. Converter source is the matching zip; only the converter files are extracted. CPU fallback uses `-dev none`. `artifacts/m3/` is the claim run. A gap under about 10% between the two models is noise. Convert and quantize, once per model: `py -3 convert_hf_to_gguf.py data/m3/weights/<id> --outfile data/m3/gguf/<id>-f16.gguf --outtype f16` then `llama-quantize.exe data/m3/gguf/<id>-f16.gguf data/m3/gguf/<id>-Q4_K_M.gguf Q4_K_M`.
 - **Command.** `py -3 -m pytest -q tests/test_m3_timing.py tests/test_m3_timing_extra.py` — `17 passed in 0.89s`. `py -3 -m pytest -q` — `190 passed in 45.96s`. `py -3 scripts/setup_m3.py --config configs/m3.yaml`. `py -3 scripts/run_m3_timing.py --config configs/m3.yaml --bench-only`.
 - **Numbers.** Claim run, Vulkan, `ngl=-1`: `mistral_7b_v0_1` pp512 281.408, tg128 16.5305; `dictalm_2_0` pp512 291.364, tg128 15.1457. First run: `mistral_7b_v0_1` 287.445 / 16.1743; `dictalm_2_0` 301.64 / 16.4891. The bench ran just before the commit. These are throughput tokens/s, not time per content.
+
+- **WP3.2 (done).** New files: `tests/test_m3_runner.py` and `tests/test_m3_runner_extra.py`. Edited `scripts/run_m3_timing.py`, `src/hebtax/timing.py`, `src/hebtax/report.py`, and this walkthrough.
+- **Decision.** Time-path freeze is `time_per_content_m3.csv`. The server runs with `--fit off`, `--no-cache-prompt`, and `--cache-ram 0`. Claim run commit is `f795d0d`. WP3.3 must add a mode that reads the frozen tables, because the default command now refuses.
+- **Command.** `py -3 -m pytest -q` — `207 passed in 45.87s`. `py -3 scripts/run_m3_timing.py --config configs/m3.yaml --smoke`. `py -3 scripts/run_m3_timing.py --config configs/m3.yaml`.
+- **Numbers.** Smoke `dev` n=8, not a claim: Mistral 29.546 / 56.051 s per 100 English/Hebrew; DictaLM 23.087 / 29.305. Claim `devtest` n=1012, Vulkan: Mistral 23.232 / 46.326, time ratio 1.994; DictaLM 22.533 / 23.897, time ratio 1.061.
 
 <!--
 - **WP3.x (done).** What changed, by file.
