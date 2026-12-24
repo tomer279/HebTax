@@ -461,6 +461,11 @@ those tables, and `py -3 -m pytest -q` is green.
 
 Filled by the WP-close step. One block per finished WP.
 
+- **WP3.1 (done).** New files: `src/hebtax/timing.py`, `scripts/setup_m3.py`, `scripts/run_m3_timing.py`, `configs/m3.yaml`, `tests/test_m3_timing.py`, `tests/test_m3_timing_extra.py`, and `tests/fixtures/m3/`. Edited `src/hebtax/report.py`.
+- **Decision.** Pin is `v1.2.0` / `b13368`, commit `7b923e60a` from `llama-bench`. Converter source is the matching zip; only the converter files are extracted. CPU fallback uses `-dev none`. `artifacts/m3/` is the claim run. A gap under about 10% between the two models is noise. Convert and quantize, once per model: `py -3 convert_hf_to_gguf.py data/m3/weights/<id> --outfile data/m3/gguf/<id>-f16.gguf --outtype f16` then `llama-quantize.exe data/m3/gguf/<id>-f16.gguf data/m3/gguf/<id>-Q4_K_M.gguf Q4_K_M`.
+- **Command.** `py -3 -m pytest -q tests/test_m3_timing.py tests/test_m3_timing_extra.py` — `17 passed in 0.89s`. `py -3 -m pytest -q` — `190 passed in 45.96s`. `py -3 scripts/setup_m3.py --config configs/m3.yaml`. `py -3 scripts/run_m3_timing.py --config configs/m3.yaml --bench-only`.
+- **Numbers.** Claim run, Vulkan, `ngl=-1`: `mistral_7b_v0_1` pp512 281.408, tg128 16.5305; `dictalm_2_0` pp512 291.364, tg128 15.1457. First run: `mistral_7b_v0_1` 287.445 / 16.1743; `dictalm_2_0` 301.64 / 16.4891. The bench ran just before the commit. These are throughput tokens/s, not time per content.
+
 <!--
 - **WP3.x (done).** What changed, by file.
 - **Decision.** Choices made where the spec was silent.
