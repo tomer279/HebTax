@@ -18,8 +18,12 @@ write_scenario
     Write ``scenario_m2.csv``.
 write_throughput
     Write ``throughput_m3.csv``.
+write_time_per_content
+    Write ``time_per_content_m3.csv``.
 write_counts_parquet
     Write id and count columns. A ``text`` column is refused.
+write_timings_parquet
+    Write id and timing columns. A non-numeric column is refused.
 write_run_meta
     Write ``run_meta.json`` or another JSON mapping.
 write_figures
@@ -42,6 +46,8 @@ SCENARIO_COLUMNS
     Scenario-table column order.
 THROUGHPUT_COLUMNS
     Throughput-table column order.
+TIME_PER_CONTENT_COLUMNS
+    Time-per-content table column order.
 """
 
 import json
@@ -182,6 +188,19 @@ THROUGHPUT_COLUMNS = (
     "skipped",
     "skip_reason",
 )
+TIME_PER_CONTENT_COLUMNS = (
+    "id",
+    "pair_role",
+    "language",
+    "n_sentences",
+    "prompt_tokens",
+    "prompt_ms_sum",
+    "seconds_per_100",
+    "time_ratio_he_en",
+    "backend",
+    "quant",
+    "label",
+)
 RATIO_LINE = 1.0
 RATIO_FIGURE = "ratio_ci.png"
 SENTENCE_FIGURE = "sentence_ratio.png"
@@ -295,6 +314,19 @@ def write_throughput(path, rows) -> None:
     _write_csv(path, rows, THROUGHPUT_COLUMNS)
 
 
+def write_time_per_content(path, rows) -> None:
+    """Write the M3 time-per-content table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``time_per_content_m3.csv``.
+    rows
+        One mapping per model and language.
+    """
+    _write_csv(path, rows, TIME_PER_CONTENT_COLUMNS)
+
+
 def write_domains(path, rows) -> None:
     """Write the M2 domain table.
 
@@ -328,6 +360,27 @@ def write_counts_parquet(path, frame) -> None:
     """
     if TEXT_COLUMN in frame.columns:
         raise ValueError("counts parquet must not contain a text column")
+    frame.to_parquet(path, index=False)
+
+
+def write_timings_parquet(path, frame) -> None:
+    """Write per-sentence timings. A non-numeric column is refused.
+
+    Parameters
+    ----------
+    path
+        Destination parquet path.
+    frame
+        Table with ``id`` and numeric timing columns.
+
+    Raises
+    ------
+    ValueError
+        ``frame`` has a ``text`` column or any other non-numeric column.
+    """
+    extra = list(frame.select_dtypes(exclude="number").columns)
+    if TEXT_COLUMN in frame.columns or extra:
+        raise ValueError(f"timings parquet must be numeric, found {extra}")
     frame.to_parquet(path, index=False)
 
 

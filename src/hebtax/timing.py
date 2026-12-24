@@ -1,20 +1,27 @@
-"""llama-bench parsing, throughput summaries, quant checks, and estimates.
+"""llama-bench parsing, completion timings, quant checks, and estimates.
 
-Pure functions over saved bench JSON and hand-computed numbers. Callers
-pass already-captured text or sample lists. This module does not start
-llama.cpp.
+Pure functions over saved bench JSON, ``/completion`` bodies, and
+hand-computed numbers. Callers pass already-captured text or sample
+lists. This module does not start llama.cpp.
 
 Exports
 -------
 parse_llama_bench_json
     Parse ``llama-bench -o json`` stdout into rows tagged ``pp512`` or
     ``tg128``.
+parse_completion_timings
+    Read ``prompt_ms`` and the prompt token count from one
+    ``/completion`` body.
 median_range
     Median, min, and max of throughput samples.
 refuse_mixed_quant
     Raise when a pair's GGUF quant strings differ.
 generation_seconds
     Token count divided by generation tokens per second.
+seconds_per_100
+    Prefill seconds per 100 sentences from a millisecond sum.
+time_ratio
+    Hebrew millisecond sum divided by the English sum.
 TEST_PP512
     Prompt-processing test name.
 TEST_TG128
@@ -38,6 +45,12 @@ N_PROMPT_NONE = 0
 TEST_KEY = "test"
 N_PROMPT_KEY = "n_prompt"
 N_GEN_KEY = "n_gen"
+TIMINGS_KEY = "timings"
+PROMPT_MS_KEY = "prompt_ms"
+PROMPT_N_KEY = "prompt_n"
+TOKENS_EVALUATED_KEY = "tokens_evaluated"
+MS_PER_SECOND = 1000.0
+SENTENCES_PER_HEADLINE = 100
 
 
 def parse_llama_bench_json(text: str) -> list[dict]:
@@ -144,3 +157,115 @@ def generation_seconds(n_tokens, tokens_per_second) -> float:
     if rate <= 0:
         raise ValueError("tokens_per_second must be positive")
     return float(n_tokens) / rate
+
+
+def _require_count(value, name: str) -> int:
+    """Return ``value`` when it is a positive integer.
+
+    Parameters
+    ----------
+    value
+        Candidate count.
+    name : str
+        Field name used in the error.
+
+    Returns
+    -------
+    int
+        The integer value.
+
+    Raises
+    ------
+    ValueError
+        ``value`` is a bool, a non-integer, or not positive.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be an integer")
+    count = int(value)
+    if count < 1:
+        raise ValueError(f"{name} must be positive")
+    return count
+
+
+def parse_completion_timings(payload: dict) -> tuple[float, int]:
+    """Return ``prompt_ms`` and the prompt token count.
+
+    Parameters
+    ----------
+    payload : dict
+        One ``/completion`` response body.
+
+    Returns
+    -------
+    tuple[float, int]
+        Engine prompt milliseconds and prompt token count.
+
+    Raises
+    ------
+    ValueError
+        ``payload`` is not a mapping, or the timing fields are missing.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("completion payload must be a mapping")
+    timings = payload.get(TIMINGS_KEY)
+    if not isinstance(timings, dict) or PROMPT_MS_KEY not in timings:
+        raise ValueError("completion timings.prompt_ms is missing")
+    if PROMPT_N_KEY in timings:
+        prompt_tokens = int(timings[PROMPT_N_KEY])
+    elif TOKENS_EVALUATED_KEY in payload:
+        prompt_tokens = int(payload[TOKENS_EVALUATED_KEY])
+    else:
+        raise ValueError("completion prompt token count is missing")
+    return float(timings[PROMPT_MS_KEY]), prompt_tokens
+
+
+def seconds_per_100(prompt_ms_sum, n_sentences) -> float:
+    """Return prefill seconds per 100 sentences.
+
+    Parameters
+    ----------
+    prompt_ms_sum
+        Sum of ``timings.prompt_ms`` over the timed sentences.
+    n_sentences
+        Sentence count.
+
+    Returns
+    -------
+    float
+        ``(Σ prompt_ms / 1000) × 100 / n_sentences``.
+
+    Raises
+    ------
+    ValueError
+        ``n_sentences`` is not a positive integer.
+    """
+    count = _require_count(n_sentences, "n_sentences")
+    return (float(prompt_ms_sum) * SENTENCES_PER_HEADLINE) / (
+        MS_PER_SECOND * count
+    )
+
+
+def time_ratio(hebrew_ms_sum, english_ms_sum) -> float:
+    """Return the Hebrew/English ratio of two millisecond sums.
+
+    Parameters
+    ----------
+    hebrew_ms_sum
+        Hebrew ``prompt_ms`` sum.
+    english_ms_sum
+        English ``prompt_ms`` sum.
+
+    Returns
+    -------
+    float
+        ``hebrew_ms_sum / english_ms_sum``.
+
+    Raises
+    ------
+    ValueError
+        ``english_ms_sum`` is zero.
+    """
+    english = float(english_ms_sum)
+    if english == 0:
+        raise ValueError("english_ms_sum must be non-zero")
+    return float(hebrew_ms_sum) / english

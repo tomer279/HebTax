@@ -109,7 +109,7 @@ The plan is silent on these. They are the contract. M0 locks in
 | Context size | 2048. FLORES sentences fit. |
 | Generation estimate | `hebrew_tokens = L_en × R`, `seconds = hebrew_tokens / tg_median`. `L_en = 200`, matching M2 `L_out`. `R` is the M1 point estimate from `artifacts/m1_final/table_m1.csv` for that model's tokenizer. English estimate uses `L_en / tg_median`. Every row is labeled `estimate`. This is not a measured Hebrew answer. |
 | R values used | `mistral_7b_v0_1` `R = 3.409008`; `dictalm_2_0` `R = 1.529853`. WP3.3 copies the full CSV floats. |
-| Frozen folder | If `artifacts/m3/throughput_m3.csv` already exists, the claim runner exits non-zero and writes nothing. A rerun uses a new folder named on the command line. |
+| Frozen folder | `--bench-only` refuses when `artifacts/m3/throughput_m3.csv` already exists. The time path refuses when `artifacts/m3/time_per_content_m3.csv` already exists, and writes into the same claim folder without deleting the throughput table. A rerun uses a new folder named on the command line. |
 | Smoke | `--smoke` forces split `dev`, times the first 8 joined ids, and writes `artifacts/m3_smoke/`. It does not write `artifacts/m3/`. Smoke numbers are not claims. |
 | No text in git | Timing parquet has `id` and numeric columns only. FLORES text stays in the local cache. |
 | Parser fixtures | Saved `llama-bench` JSON and one saved `/completion` timings object under `tests/fixtures/m3/`. Unit tests do not start llama.cpp and do not open FLORES. |
@@ -405,7 +405,7 @@ both languages, stop the server, then the other model. Write
 | `test_runner_refuses_dev_without_smoke` | config `split: dev` without `--smoke` exits non-zero |
 | `test_runner_refuses_mixed_quant` | temp config with two quants exits non-zero |
 | `test_timings_schema_has_no_text_column` | the parquet writer rejects a `text` column |
-| `test_runner_refuses_overwrite` | existing `throughput_m3.csv` in the claim folder exits non-zero |
+| `test_runner_refuses_overwrite` | existing `time_per_content_m3.csv` in the claim folder exits non-zero |
 
 **Done when:** the tests pass, a `--smoke` run has written
 `artifacts/m3_smoke/`, and the claim run has written time-per-content

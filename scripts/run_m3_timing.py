@@ -1,42 +1,72 @@
-"""Run M3 llama-bench throughput and write the hardware manifest.
+"""Run M3 llama-bench throughput and FLORES prefill timings.
 
-WP3.1 implements ``--bench-only``. FLORES timing is WP3.2. The claim
-folder is frozen once ``throughput_m3.csv`` exists.
+``--bench-only`` is the WP3.1 path and freezes on ``throughput_m3.csv``.
+The default path times FLORES and freezes on ``time_per_content_m3.csv``.
+``--smoke`` forces ``dev``, times the first 8 ids, and writes
+``artifacts/m3_smoke/``.
 
 Functions
 ---------
 main
-    Parse arguments, refuse illegal runs, bench, and write artifacts.
+    Parse arguments, refuse illegal runs, bench or time, and write
+    artifacts.
 """
 
 import argparse
+import hashlib
 import json
 import platform
 import re
+import socket
 import subprocess
 import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
+from importlib.metadata import version
 from pathlib import Path
 
+import pandas as pd
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 # shortcut: src is inserted because this file is run directly; remove once the package install is the run path.
 sys.path.insert(0, str(ROOT / "src"))
 
-from hebtax.report import write_run_meta, write_throughput  # noqa: E402
+from hebtax.data import load_data_config, load_parallel_split  # noqa: E402
+from hebtax.protocol import (  # noqa: E402
+    CLAIM_SPLIT,
+    DEV_SPLIT,
+    normalize_sentence,
+)
+from hebtax.report import (  # noqa: E402
+    write_run_meta,
+    write_throughput,
+    write_time_per_content,
+    write_timings_parquet,
+)
 from hebtax.timing import (  # noqa: E402
     TEST_PP512,
     TEST_TG128,
     median_range,
+    parse_completion_timings,
     parse_llama_bench_json,
     refuse_mixed_quant,
+    seconds_per_100,
+    time_ratio,
 )
+from hebtax.tokenizers import load_tokenizer  # noqa: E402
 
 BENCH_NAME = "llama-bench.exe"
+SERVER_NAME = "llama-server.exe"
 HARDWARE_NAME = "hardware_m3.json"
 THROUGHPUT_NAME = "throughput_m3.csv"
 SAMPLES_NAME = "throughput_samples_m3.json"
+TIME_TABLE_NAME = "time_per_content_m3.csv"
+TIMINGS_NAME = "timings_per_sentence.parquet"
+META_NAME = "run_meta.json"
 PAIR_ROLES = (("base_id", "base"), ("adapted_id", "adapted"))
 DEVICE_MARK = "780M"
 BACKEND_VULKAN = "vulkan"
@@ -46,6 +76,38 @@ JSON_FLAG = "json"
 NO_DEVICE = "none"
 QUANT_LABELS = {"Q4_K - Medium": "Q4_K_M"}
 VULKANINFO_TIMEOUT = 60
+SMOKE_DIR = ROOT.joinpath("artifacts", "m3_smoke")
+CLAIM_DIR = ROOT.joinpath("artifacts", "m3")
+SMOKE_N = 8
+HOST = "127.0.0.1"
+HEALTH_PATH = "/health"
+COMPLETION_PATH = "/completion"
+TOKENIZE_PATH = "/tokenize"
+PROPS_PATH = "/props"
+PROBE_EN = "The child went to school."
+PROBE_HE = "הילד הלך לבית הספר."
+LABEL_PREFILL = "prefill seconds per 100 sentences"
+LANG_EN = "en"
+LANG_HE = "he"
+TEXT_EN_KEY = "text_en"
+TEXT_HE_KEY = "text_he"
+N_PREDICT_NONE = 0
+N_PREDICT_ONE = 1
+READY_TIMEOUT = 180
+READY_POLL = 0.5
+HTTP_TIMEOUT = 120
+STOP_TIMEOUT = 30
+LOG_TAIL_LINES = 8
+FIT_OFF = "off"
+PARALLEL_SLOTS = 1
+LIBRARY_NAMES = (
+    "transformers",
+    "tiktoken",
+    "datasets",
+    "numpy",
+    "pandas",
+)
+M1_META_PATH = ROOT.joinpath("artifacts", "m1_final", "run_meta.json")
 
 
 def _load_yaml(path: Path) -> dict:
@@ -97,11 +159,13 @@ def _parse_args():
     Returns
     -------
     argparse.Namespace
-        ``config``, ``bench_only``, and ``output_dir``.
+        ``config``, ``bench_only``, ``smoke``, and ``output_dir``.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
-    parser.add_argument("--bench-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--bench-only", action="store_true")
+    mode.add_argument("--smoke", action="store_true")
     parser.add_argument("--output-dir")
     return parser.parse_args()
 
@@ -823,12 +887,816 @@ def _bench_pair(
     return table_rows, llama_commit, samples
 
 
-def main() -> None:
-    """Bench both pair models and write WP3.1 artifacts."""
-    args = _parse_args()
-    if not args.bench_only:
-        raise SystemExit("WP3.1 requires --bench-only")
-    config = _load_yaml(_resolve(args.config))
+def _pair_quant(config: dict) -> str:
+    """Return the pair quant, refusing a mixed list.
+
+    Parameters
+    ----------
+    config : dict
+        ``m3.yaml`` mapping.
+
+    Returns
+    -------
+    str
+        Shared quant string.
+
+    Raises
+    ------
+    SystemExit
+        The quant field is mixed or not a string or list.
+    """
+    quant = config["quant"]
+    if isinstance(quant, list):
+        try:
+            refuse_mixed_quant([str(item) for item in quant])
+        except ValueError as exc:
+            raise SystemExit(f"quant strings differ: {exc}") from exc
+        return str(quant[0])
+    if not isinstance(quant, str) or quant == "":
+        raise SystemExit("quant must be a string")
+    return quant
+
+
+def _timing_output_dir(args, config: dict) -> Path:
+    """Return the time-path artifact directory.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed flags.
+    config : dict
+        ``m3.yaml`` mapping.
+
+    Returns
+    -------
+    Path
+        ``artifacts/m3_smoke`` when ``--smoke``, else the claim folder.
+    """
+    if args.smoke:
+        return SMOKE_DIR
+    return _output_dir(args, config)
+
+
+def _refuse_split(split: str, smoke: bool) -> str:
+    """Return the split to time, refusing ``dev`` without ``--smoke``.
+
+    Parameters
+    ----------
+    split : str
+        Config split, ignored when ``smoke`` is true.
+    smoke : bool
+        Whether ``--smoke`` was passed.
+
+    Returns
+    -------
+    str
+        ``dev`` or ``devtest``.
+
+    Raises
+    ------
+    SystemExit
+        ``dev`` without ``--smoke``, or an unknown split.
+    """
+    chosen = DEV_SPLIT if smoke else split
+    if chosen == DEV_SPLIT and not smoke:
+        raise SystemExit("refuses dev as the claim split unless --smoke")
+    if chosen not in (CLAIM_SPLIT, DEV_SPLIT):
+        raise SystemExit(f"unsupported split {chosen}")
+    return chosen
+
+
+def _read_hardware(output_dir: Path) -> dict:
+    """Return the WP3.1 hardware manifest for this time run.
+
+    Parameters
+    ----------
+    output_dir : Path
+        Claim folder, or ``artifacts/m3`` for a smoke run.
+
+    Returns
+    -------
+    dict
+        Hardware mapping.
+
+    Raises
+    ------
+    SystemExit
+        The folder has no manifest.
+    """
+    path = output_dir.joinpath(HARDWARE_NAME)
+    if not path.is_file():
+        raise SystemExit(f"{path} is missing; run --bench-only first")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _check_gguf(model_path: Path, model_id: str, config: dict) -> None:
+    """Stop when a GGUF file is not the one pinned in the config.
+
+    Parameters
+    ----------
+    model_path : Path
+        Quantized GGUF file.
+    model_id : str
+        Pair id.
+    config : dict
+        ``m3.yaml`` mapping.
+
+    Raises
+    ------
+    SystemExit
+        The SHA-256 differs from ``gguf_sha256``.
+    """
+    pin = config["gguf_sha256"][model_id]
+    with model_path.open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    if digest != pin:
+        raise SystemExit(f"{model_path.name} sha256 {digest} is not the pin {pin}")
+
+
+def _free_port() -> int:
+    """Return a free localhost TCP port.
+
+    Returns
+    -------
+    int
+        Port number.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((HOST, 0))
+        return int(sock.getsockname()[1])
+
+
+def _http_json(url: str, payload: dict | None, timeout: float):
+    """Return a JSON HTTP response.
+
+    Parameters
+    ----------
+    url : str
+        Absolute URL.
+    payload : dict or None
+        POST body, or ``None`` for GET.
+    timeout : float
+        Seconds.
+
+    Returns
+    -------
+    dict or list
+        Parsed JSON.
+    """
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {} if payload is None else {"Content-Type": "application/json"}
+    request = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _wait_ready(base_url: str, process) -> None:
+    """Block until ``/health`` answers or the timeout expires.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    process
+        ``Popen`` handle.
+
+    Raises
+    ------
+    RuntimeError
+        The server exited while loading.
+    TimeoutError
+        The server did not become ready.
+    """
+    deadline = time.perf_counter() + READY_TIMEOUT
+    health = base_url + HEALTH_PATH
+    while time.perf_counter() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"llama-server exited with {process.returncode}")
+        try:
+            _http_json(health, None, READY_POLL)
+            return
+        except (OSError, json.JSONDecodeError):
+            time.sleep(READY_POLL)
+    raise TimeoutError("llama-server did not become ready")
+
+
+def _server_command(server_args: dict) -> list[str]:
+    """Return one ``llama-server`` argument vector.
+
+    Parameters
+    ----------
+    server_args : dict
+        Executable, model, threads, offload, device, context, and port.
+
+    Returns
+    -------
+    list[str]
+        Argument vector.
+    """
+    return [
+        str(server_args["server"]),
+        "-m",
+        str(server_args["model"]),
+        "-c",
+        str(server_args["ctx_size"]),
+        "-t",
+        str(server_args["threads"]),
+        "-ngl",
+        str(server_args["n_gpu_layers"]),
+        "-dev",
+        server_args["device"],
+        "--host",
+        HOST,
+        "--port",
+        str(server_args["port"]),
+        # shortcut: cache and fit stay off so each sentence is an independent
+        # prefill at ctx 2048; upgrade if a later pin needs the server defaults.
+        "--fit",
+        FIT_OFF,
+        "--no-cache-prompt",
+        # The server also copies every finished prompt to RAM, up to 8 GiB,
+        # even with the prompt cache off.
+        "--cache-ram",
+        "0",
+        "-np",
+        str(PARALLEL_SLOTS),
+    ]
+
+
+def _complete(base_url: str, prompt: str) -> tuple[dict, float]:
+    """POST one prompt and return the body plus HTTP wall milliseconds.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    prompt : str
+        Normalized sentence.
+
+    Returns
+    -------
+    tuple[dict, float]
+        Response body and wall-clock milliseconds.
+    """
+    url = base_url + COMPLETION_PATH
+    last_error = None
+    for n_predict in (N_PREDICT_NONE, N_PREDICT_ONE):
+        payload = {
+            "prompt": prompt,
+            "n_predict": n_predict,
+            "cache_prompt": False,
+            "stream": False,
+        }
+        started = time.perf_counter()
+        try:
+            body = _http_json(url, payload, HTTP_TIMEOUT)
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            continue
+        wall_ms = (time.perf_counter() - started) * 1000.0
+        return body, wall_ms
+    raise RuntimeError(f"/completion refused n_predict 0 and 1: {last_error}")
+
+
+def _tokenize_count(base_url: str, text: str, add_special: bool) -> int:
+    """Return the engine token count for ``text``.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    text : str
+        Normalized sentence.
+    add_special : bool
+        Whether the server should insert BOS.
+
+    Returns
+    -------
+    int
+        Token count.
+    """
+    body = _http_json(
+        base_url + TOKENIZE_PATH,
+        {"content": text, "add_special": add_special},
+        HTTP_TIMEOUT,
+    )
+    return len(body["tokens"])
+
+
+def _bos_probe(base_url: str, data_manifest: dict) -> dict:
+    """Return whether BOS is added on the first English ``dev`` sentence.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    data_manifest : dict
+        Data manifest from ``load_data_config``.
+
+    Returns
+    -------
+    dict
+        Probe id and token counts with and without special tokens.
+    """
+    joined = load_parallel_split(data_manifest, DEV_SPLIT)
+    row = joined[0]
+    text = normalize_sentence(row[TEXT_EN_KEY])
+    with_special = _tokenize_count(base_url, text, True)
+    without_special = _tokenize_count(base_url, text, False)
+    return {
+        "id": int(row["id"]),
+        "n_with_special": with_special,
+        "n_without_special": without_special,
+        "bos_present": with_special > without_special,
+    }
+
+
+def _start_server(server_args: dict):
+    """Start ``llama-server`` and wait until it is ready.
+
+    Parameters
+    ----------
+    server_args : dict
+        Command fields, including ``server`` path.
+
+    Returns
+    -------
+    tuple
+        Process and base URL.
+    """
+    command = _server_command(server_args)
+    base_url = f"http://{HOST}:{server_args['port']}"
+    # Keep the log open for the life of the process. Closing it at ready
+    # drops the server's stdout handle, which kills llama-server on Windows.
+    log = tempfile.TemporaryFile()
+    process = subprocess.Popen(
+        command,
+        cwd=str(Path(server_args["server"]).parent),
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    process._m3_log = log
+    try:
+        _wait_ready(base_url, process)
+        _check_build(base_url, server_args["llama_commit"])
+    except BaseException as exc:
+        tail = _log_tail(log)
+        _stop_server(process)
+        if isinstance(exc, (RuntimeError, TimeoutError)):
+            raise RuntimeError(f"{exc}: {tail}") from exc
+        raise
+    return process, base_url
+
+
+def _log_tail(log) -> str:
+    """Return the last lines of a server log.
+
+    Parameters
+    ----------
+    log
+        Open binary file.
+
+    Returns
+    -------
+    str
+        Last lines joined by `` | ``.
+    """
+    log.seek(0)
+    text = log.read().decode("utf-8", errors="replace")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return " | ".join(lines[-LOG_TAIL_LINES:])
+
+
+def _check_build(base_url: str, pin: str) -> None:
+    """Stop when the running server is not the pinned llama.cpp commit.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    pin : str
+        Full commit from the config.
+
+    Raises
+    ------
+    SystemExit
+        ``build_info`` names another commit.
+    """
+    build = str(_http_json(base_url + PROPS_PATH, None, HTTP_TIMEOUT)["build_info"])
+    commit = build.rpartition("-")[2]
+    if not commit or not pin.startswith(commit):
+        raise SystemExit(f"llama-server build {build!r} is not the pin {pin}")
+
+
+def _stop_server(process) -> None:
+    """Stop a ``llama-server`` process.
+
+    Parameters
+    ----------
+    process
+        ``Popen`` handle.
+    """
+    process.terminate()
+    try:
+        process.wait(timeout=STOP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=STOP_TIMEOUT)
+    log = getattr(process, "_m3_log", None)
+    if log is not None:
+        log.close()
+
+
+def _warmup(base_url: str) -> None:
+    """Discard one prefill of each locked probe sentence.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    """
+    _complete(base_url, PROBE_EN)
+    _complete(base_url, PROBE_HE)
+
+
+def _time_sentence(base_url: str, text: str) -> tuple[float, int, float]:
+    """Return prompt_ms, engine tokens, and HTTP wall ms for one sentence.
+
+    Parameters
+    ----------
+    base_url : str
+        Server origin.
+    text : str
+        Normalized sentence.
+
+    Returns
+    -------
+    tuple[float, int, float]
+        Claim timing, engine prompt tokens, and wall milliseconds.
+    """
+    body, wall_ms = _complete(base_url, text)
+    prompt_ms, prompt_tokens = parse_completion_timings(body)
+    return prompt_ms, prompt_tokens, wall_ms
+
+
+def _registry_row(config: dict, model_id: str) -> dict:
+    """Return the tokenizer registry row for ``model_id``.
+
+    Parameters
+    ----------
+    config : dict
+        ``m3.yaml`` mapping.
+    model_id : str
+        Pair id.
+
+    Returns
+    -------
+    dict
+        Registry row.
+
+    Raises
+    ------
+    SystemExit
+        The id is absent.
+    """
+    registry = _load_yaml(_resolve(config["tokenizers"]))
+    for row in registry.get("tokenizers", []):
+        if row.get("id") == model_id:
+            return row
+    raise SystemExit(f"missing tokenizer {model_id}")
+
+
+def _m1_counts(adapter, texts: list[str]) -> list[int]:
+    """Return M1 adapter counts for normalized ``texts``.
+
+    Parameters
+    ----------
+    adapter
+        Loaded tokenizer adapter.
+    texts : list[str]
+        Normalized sentences.
+
+    Returns
+    -------
+    list[int]
+        Token counts.
+    """
+    return [int(count) for count in adapter.count(texts)]
+
+
+def _column(model_id: str, language: str, suffix: str) -> str:
+    """Return a timings parquet column name.
+
+    Parameters
+    ----------
+    model_id : str
+        Pair id.
+    language : str
+        ``he`` or ``en``.
+    suffix : str
+        Field suffix.
+
+    Returns
+    -------
+    str
+        Column name.
+    """
+    return f"{model_id}_{language}_{suffix}"
+
+
+def _time_model(time_args: dict) -> dict:
+    """Time every joined sentence on one loaded model.
+
+    Parameters
+    ----------
+    time_args : dict
+        Server, sentences, M1 counts, and data manifest.
+
+    Returns
+    -------
+    dict
+        Per-language sums, per-sentence columns, and the BOS probe.
+    """
+    process, base_url = _start_server(time_args["server_args"])
+    timed = {
+        LANG_EN: {"prompt_tokens": 0, "prompt_ms": 0.0},
+        LANG_HE: {"prompt_tokens": 0, "prompt_ms": 0.0},
+        "columns": {},
+    }
+    try:
+        timed["bos_probe"] = _bos_probe(base_url, time_args["data_manifest"])
+        _warmup(base_url)
+        en_texts = time_args["en_texts"]
+        he_texts = time_args["he_texts"]
+        m1_en = time_args["m1_en"]
+        m1_he = time_args["m1_he"]
+        model_id = time_args["model_id"]
+        series = {
+            LANG_EN: {"prompt_tokens": [], "prompt_ms": [], "wall_ms": [], "m1": m1_en},
+            LANG_HE: {"prompt_tokens": [], "prompt_ms": [], "wall_ms": [], "m1": m1_he},
+        }
+        for en_text, he_text in zip(en_texts, he_texts):
+            for language, text in ((LANG_EN, en_text), (LANG_HE, he_text)):
+                prompt_ms, prompt_tokens, wall_ms = _time_sentence(
+                    base_url,
+                    text,
+                )
+                timed[language]["prompt_tokens"] += prompt_tokens
+                timed[language]["prompt_ms"] += prompt_ms
+                series[language]["prompt_tokens"].append(prompt_tokens)
+                series[language]["prompt_ms"].append(prompt_ms)
+                series[language]["wall_ms"].append(wall_ms)
+        for language in (LANG_EN, LANG_HE):
+            timed["columns"][_column(model_id, language, "prompt_tokens")] = (
+                series[language]["prompt_tokens"]
+            )
+            timed["columns"][_column(model_id, language, "prompt_ms")] = (
+                series[language]["prompt_ms"]
+            )
+            timed["columns"][_column(model_id, language, "m1_tokens")] = (
+                series[language]["m1"]
+            )
+            timed["columns"][_column(model_id, language, "wall_ms")] = (
+                series[language]["wall_ms"]
+            )
+    finally:
+        _stop_server(process)
+    return timed
+
+
+def _time_rows(model_id, pair_role, timed, hardware, quant) -> list[dict]:
+    """Return Hebrew and English time-per-content rows.
+
+    Parameters
+    ----------
+    model_id : str
+        Pair id.
+    pair_role : str
+        ``base`` or ``adapted``.
+    timed : dict
+        Per-language sums.
+    hardware : dict
+        Backend fields.
+    quant : str
+        Pair quant.
+
+    Returns
+    -------
+    list[dict]
+        English row then Hebrew row.
+    """
+    n_sentences = timed["n_sentences"]
+    ratio = time_ratio(
+        timed[LANG_HE]["prompt_ms"],
+        timed[LANG_EN]["prompt_ms"],
+    )
+    rows = []
+    for language, ratio_value in ((LANG_EN, ""), (LANG_HE, ratio)):
+        prompt_ms_sum = timed[language]["prompt_ms"]
+        rows.append({
+            "id": model_id,
+            "pair_role": pair_role,
+            "language": language,
+            "n_sentences": n_sentences,
+            "prompt_tokens": timed[language]["prompt_tokens"],
+            "prompt_ms_sum": prompt_ms_sum,
+            "seconds_per_100": seconds_per_100(prompt_ms_sum, n_sentences),
+            "time_ratio_he_en": ratio_value,
+            "backend": hardware["backend"],
+            "quant": quant,
+            "label": LABEL_PREFILL,
+        })
+    return rows
+
+
+def _git_meta() -> tuple[str, bool]:
+    """Return git hash and dirty flag.
+
+    Returns
+    -------
+    tuple[str, bool]
+        ``HEAD`` hash and whether the tree is dirty.
+    """
+    hash_run = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    dirty_run = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return hash_run.stdout.strip(), bool(dirty_run.stdout.strip())
+
+
+def _m1_git_hash() -> str:
+    """Return the M1 claim git hash when the frozen meta file exists.
+
+    Returns
+    -------
+    str
+        Hash, or empty.
+    """
+    if not M1_META_PATH.is_file():
+        return ""
+    meta = json.loads(M1_META_PATH.read_text(encoding="utf-8"))
+    return str(meta.get("git_hash", ""))
+
+
+def _run_timing(args, config: dict) -> None:
+    """Time the pair and write WP3.2 artifacts.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed flags.
+    config : dict
+        ``m3.yaml`` mapping.
+    """
+    started = time.perf_counter()
+    quant = _pair_quant(config)
+    split = _refuse_split(config["split"], args.smoke)
+    output_dir = _timing_output_dir(args, config)
+    table_path = output_dir.joinpath(TIME_TABLE_NAME)
+    # shortcut: time-path freeze is time_per_content_m3.csv, matching the
+    # WP3.2 Done-when paragraph; upgrade if the claim lock stays on throughput.
+    if not args.smoke and table_path.is_file():
+        raise SystemExit(f"{table_path} already exists")
+    if not args.smoke and not output_dir.joinpath(THROUGHPUT_NAME).is_file():
+        raise SystemExit(f"{output_dir.joinpath(THROUGHPUT_NAME)} is missing")
+    hardware = _read_hardware(CLAIM_DIR if args.smoke else output_dir)
+    data_manifest = load_data_config(_resolve(config["data"]))
+    try:
+        joined = load_parallel_split(data_manifest, split)
+    except (ValueError, OSError) as exc:
+        raise SystemExit(str(exc)) from exc
+    if args.smoke:
+        joined = joined[:SMOKE_N]
+    en_texts = [normalize_sentence(row[TEXT_EN_KEY]) for row in joined]
+    he_texts = [normalize_sentence(row[TEXT_HE_KEY]) for row in joined]
+    server = _find_file(_resolve(config["llama_dir"]), SERVER_NAME)
+    gguf_dir = _resolve(config["gguf_dir"])
+    device = hardware.get("device", "cpu")
+    if hardware.get("backend") == BACKEND_CPU:
+        device = NO_DEVICE
+    table_rows = []
+    parquet = {"id": [int(row["id"]) for row in joined]}
+    skipped = []
+    bos_probe = {}
+    # Tokenizers and GGUF hashes come first, so a bad file cannot throw away
+    # the minutes already spent timing the other model.
+    m1_counts = {}
+    for role_key, _ in PAIR_ROLES:
+        model_id = config["pair"][role_key]
+        adapter = load_tokenizer(_registry_row(config, model_id))
+        m1_counts[model_id] = (
+            _m1_counts(adapter, en_texts),
+            _m1_counts(adapter, he_texts),
+        )
+        model_path = _gguf_path(gguf_dir, model_id, quant)
+        if model_path.is_file():
+            _check_gguf(model_path, model_id, config)
+    for role_key, pair_role in PAIR_ROLES:
+        model_id = config["pair"][role_key]
+        model_path = _gguf_path(gguf_dir, model_id, quant)
+        if not model_path.is_file():
+            skipped.append({"id": model_id, "reason": f"missing {model_path.name}"})
+            continue
+        m1_en, m1_he = m1_counts[model_id]
+        try:
+            timed = _time_model({
+                "server_args": {
+                    "server": server,
+                    "model": model_path,
+                    "ctx_size": config["ctx_size"],
+                    "threads": config["threads"],
+                    "n_gpu_layers": hardware.get(
+                        "n_gpu_layers",
+                        config["n_gpu_layers"],
+                    ),
+                    "device": device if device != "cpu" else NO_DEVICE,
+                    "port": _free_port(),
+                    "llama_commit": str(config["llama_commit"]),
+                },
+                "data_manifest": data_manifest,
+                "en_texts": en_texts,
+                "he_texts": he_texts,
+                "m1_en": m1_en,
+                "m1_he": m1_he,
+                "model_id": model_id,
+            })
+        except (RuntimeError, OSError, ValueError) as exc:
+            skipped.append({"id": model_id, "reason": str(exc)})
+            print(f"{model_id} skipped: {exc}", file=sys.stderr)
+            continue
+        bos_probe[model_id] = timed["bos_probe"]
+        timed["n_sentences"] = len(joined)
+        table_rows.extend(
+            _time_rows(model_id, pair_role, timed, hardware, quant)
+        )
+        parquet.update(timed["columns"])
+        print(f"{model_id} n={len(joined)} backend={hardware.get('backend')}")
+    if not table_rows:
+        raise SystemExit(f"no model was timed, nothing written: {skipped}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    write_timings_parquet(
+        output_dir.joinpath(TIMINGS_NAME),
+        pd.DataFrame(parquet),
+    )
+    git_hash, git_dirty = _git_meta()
+    parallel = data_manifest["parallel"]
+    write_run_meta(
+        output_dir.joinpath(META_NAME),
+        {
+            "git_hash": git_hash,
+            "git_dirty": git_dirty,
+            "python": sys.version,
+            "library_versions": {
+                name: version(name) for name in LIBRARY_NAMES
+            },
+            "seed": config["seed"],
+            "split": split,
+            "dataset_repo": parallel["repo"],
+            "dataset_revision": parallel["revision"],
+            "m1_git_hash": _m1_git_hash(),
+            "pair": config["pair"],
+            "weight_revisions": {
+                model_id: _registry_row(config, model_id).get("revision")
+                for model_id in config["pair"].values()
+            },
+            "gguf_sha256": config.get("gguf_sha256"),
+            "llama_release": config.get("llama_release"),
+            "llama_commit": config.get("llama_commit"),
+            "backend": hardware.get("backend"),
+            "device": hardware.get("device"),
+            "n_gpu_layers": hardware.get("n_gpu_layers"),
+            "power_scheme": _power_scheme(),
+            "quant": quant,
+            "runtime_seconds": time.perf_counter() - started,
+            "skipped": skipped,
+            "bos_probe": bos_probe,
+        },
+    )
+    # Last, because this file is what freezes the folder.
+    write_time_per_content(table_path, table_rows)
+    print(f"wrote {output_dir}")
+
+
+def _run_bench(args, config: dict) -> None:
+    """Bench both pair models and write WP3.1 artifacts.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed flags.
+    config : dict
+        ``m3.yaml`` mapping.
+    """
     output_dir = _output_dir(args, config)
     table_path = output_dir.joinpath(THROUGHPUT_NAME)
     if table_path.is_file():
@@ -844,6 +1712,16 @@ def main() -> None:
     write_run_meta(output_dir.joinpath(SAMPLES_NAME), samples)
     write_throughput(table_path, table_rows)
     print(f"wrote {output_dir}")
+
+
+def main() -> None:
+    """Bench or time the pair and write the matching artifacts."""
+    args = _parse_args()
+    config = _load_yaml(_resolve(args.config))
+    if args.bench_only:
+        _run_bench(args, config)
+        return
+    _run_timing(args, config)
 
 
 if __name__ == "__main__":
