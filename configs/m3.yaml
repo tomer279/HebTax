@@ -1,0 +1,27 @@
+tokenizers: configs/tokenizers.yaml
+data: configs/data.yaml
+pair_check: configs/pair_check.yaml
+m1_table: artifacts/m1_final/table_m1.csv
+pair:
+  base_id: mistral_7b_v0_1
+  adapted_id: dictalm_2_0
+quant: Q4_K_M
+backend: vulkan
+threads: 8
+n_gpu_layers: -1
+ctx_size: 2048
+repetitions: 5
+n_prompt: 512
+n_gen: 128
+l_en: 200
+split: devtest
+seed: 0
+llama_dir: data/m3/llama
+gguf_dir: data/m3/gguf
+output_dir: artifacts/m3
+llama_release: v1.2.0
+llama_build: b13368
+llama_commit: 7b923e60af99239b876f33c192b736623ab573cf
+gguf_sha256:
+  mistral_7b_v0_1: f94bbdbdf648e72a2d7967629f5ba5540cb32f03e00b4620210d4e0bd4463c7c
+  dictalm_2_0: 431d45e4d777cdd64dc82ffccc1e44bc117cbb3cba685a1be72cf6bae27311f1

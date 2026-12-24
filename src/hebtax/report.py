@@ -1,4 +1,4 @@
-"""M1 table, pair, ablation, parquet, metadata, figure, and M2 writers.
+"""M1 table, pair, ablation, parquet, metadata, figure, M2, and M3 writers.
 
 Exports
 -------
@@ -16,10 +16,12 @@ write_context
     Write ``context_m2.csv``.
 write_scenario
     Write ``scenario_m2.csv``.
+write_throughput
+    Write ``throughput_m3.csv``.
 write_counts_parquet
     Write id and count columns. A ``text`` column is refused.
 write_run_meta
-    Write ``run_meta.json``.
+    Write ``run_meta.json`` or another JSON mapping.
 write_figures
     Write the ratio bar chart and the per-sentence box plot.
 TABLE_COLUMNS
@@ -38,6 +40,8 @@ CONTEXT_COLUMNS
     Context-table column order.
 SCENARIO_COLUMNS
     Scenario-table column order.
+THROUGHPUT_COLUMNS
+    Throughput-table column order.
 """
 
 import json
@@ -158,6 +162,26 @@ SCENARIO_COLUMNS = (
     "formula",
     "price_read_date",
 )
+THROUGHPUT_COLUMNS = (
+    "id",
+    "pair_role",
+    "quant",
+    "backend",
+    "device",
+    "n_gpu_layers",
+    "threads",
+    "test",
+    "n_prompt",
+    "n_gen",
+    "repetitions",
+    "tps_median",
+    "tps_min",
+    "tps_max",
+    "tps_mean",
+    "tps_stddev",
+    "skipped",
+    "skip_reason",
+)
 RATIO_LINE = 1.0
 RATIO_FIGURE = "ratio_ci.png"
 SENTENCE_FIGURE = "sentence_ratio.png"
@@ -256,6 +280,19 @@ def write_scenario(path, rows) -> None:
         One mapping per scenario model.
     """
     _write_csv(path, rows, SCENARIO_COLUMNS)
+
+
+def write_throughput(path, rows) -> None:
+    """Write the M3 throughput table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``throughput_m3.csv``.
+    rows
+        One mapping per model and ``llama-bench`` test.
+    """
+    _write_csv(path, rows, THROUGHPUT_COLUMNS)
 
 
 def write_domains(path, rows) -> None:
