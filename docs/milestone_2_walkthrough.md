@@ -473,6 +473,11 @@ tables are unchanged.
 
 Filled by the WP-close step. One block per finished WP.
 
+- **WP2.1 (done).** New files: `scripts/fetch_m2_data.py`, `configs/m2_medical_ids.txt`, and `tests/test_m2_data.py`. Edited `src/hebtax/data.py`, `configs/data.yaml`, `docs/DATA.md`, `tests/test_data_manifest.py`, and this walkthrough.
+- **Decision.** Law-reference templates keep their display text, and the publication-citation block is dropped whole. Code-mixed is drawn from eligible passages only. Niqqud text is normalized and is not cut a second time. Direct namespace-0 medical category members were frozen on 2026-12-23. Talk-signature cleanup has not been tried on real pages.
+- **Command.** `py -3 -m pytest -q tests/test_m2_data.py tests/test_data_manifest.py` — `18 passed in 0.20s`. `py -3 scripts/fetch_m2_data.py`.
+- **Numbers.** Accepted passages: encyclopedic 200, news 200, legal 200, medical 138 (shortfall 62), code-mixed 200, niqqud 200. Conversational skipped: talk dump HTTP 404. These counts are not token claims.
+
 <!--
 - **WP2.x (done).** What changed, by file.
 - **Decision.** Choices made where the spec was silent.
