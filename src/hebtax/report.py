@@ -1,4 +1,4 @@
-"""M1 table, pair, ablation, parquet, metadata, figure, and M2 domain writers.
+"""M1 table, pair, ablation, parquet, metadata, figure, and M2 writers.
 
 Exports
 -------
@@ -10,6 +10,12 @@ write_ablations
     Write ``ablations_m1.csv``.
 write_domains
     Write ``domains_m2.csv``.
+write_cost
+    Write ``cost_m2.csv``.
+write_context
+    Write ``context_m2.csv``.
+write_scenario
+    Write ``scenario_m2.csv``.
 write_counts_parquet
     Write id and count columns. A ``text`` column is refused.
 write_run_meta
@@ -26,6 +32,12 @@ DOMAIN_COLUMNS
     Domain-table column order.
 DOMAIN_COUNT_COLUMNS
     Domain-table columns written as whole numbers.
+COST_COLUMNS
+    Cost-table column order.
+CONTEXT_COLUMNS
+    Context-table column order.
+SCENARIO_COLUMNS
+    Scenario-table column order.
 """
 
 import json
@@ -105,6 +117,47 @@ DOMAIN_COUNT_COLUMNS = (
     "round_trip_fail",
     "offset_align_fail",
 )
+COST_COLUMNS = (
+    "api_model",
+    "tokenizer_id",
+    "R",
+    "input_per_million",
+    "output_per_million",
+    "usd_ils",
+    "english_cost_usd",
+    "hebrew_cost_usd",
+    "english_cost_ils",
+    "hebrew_cost_ils",
+    "hebrew_output_assumption",
+    "price_read_date",
+    "source_url",
+)
+CONTEXT_COLUMNS = (
+    "api_model",
+    "tokenizer_id",
+    "R",
+    "n_tokens",
+    "english_words",
+    "hebrew_english_equivalent_words",
+    "label",
+)
+SCENARIO_COLUMNS = (
+    "api_model",
+    "chats_per_month",
+    "l_in",
+    "l_out",
+    "R",
+    "english_input_tokens",
+    "english_output_tokens",
+    "hebrew_input_tokens",
+    "hebrew_output_tokens",
+    "english_cost_usd",
+    "hebrew_cost_usd",
+    "english_cost_ils",
+    "hebrew_cost_ils",
+    "formula",
+    "price_read_date",
+)
 RATIO_LINE = 1.0
 RATIO_FIGURE = "ratio_ci.png"
 SENTENCE_FIGURE = "sentence_ratio.png"
@@ -164,6 +217,45 @@ def write_ablations(path, rows) -> None:
         Ablation mappings.
     """
     _write_csv(path, rows, ABLATION_COLUMNS)
+
+
+def write_cost(path, rows) -> None:
+    """Write the M2 cost table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``cost_m2.csv``.
+    rows
+        One mapping per priced API model.
+    """
+    _write_csv(path, rows, COST_COLUMNS)
+
+
+def write_context(path, rows) -> None:
+    """Write the M2 context table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``context_m2.csv``.
+    rows
+        One mapping per priced API model and window.
+    """
+    _write_csv(path, rows, CONTEXT_COLUMNS)
+
+
+def write_scenario(path, rows) -> None:
+    """Write the M2 scenario table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``scenario_m2.csv``.
+    rows
+        One mapping per scenario model.
+    """
+    _write_csv(path, rows, SCENARIO_COLUMNS)
 
 
 def write_domains(path, rows) -> None:

@@ -3,7 +3,8 @@
 The runner reads accepted passages from ``data/m2/``, normalizes, encodes,
 and writes domain tables. It does not compute a Hebrew/English ratio.
 ``--smoke`` writes ``artifacts/m2_smoke/`` from at most 8 passages per
-domain. WP2.3 adds cost tables; this WP writes domain artifacts only.
+domain. ``--cost-only`` writes cost, context, and scenario tables into a
+folder that already has ``domains_m2.csv``, without recounting domains.
 
 Functions
 ---------
@@ -28,6 +29,15 @@ ROOT = Path(__file__).resolve().parent.parent
 # shortcut: src is inserted because this file is run directly; remove once the package install is the run path.
 sys.path.insert(0, str(ROOT / "src"))
 
+from hebtax.cost import (  # noqa: E402
+    CONTEXT_LABEL,
+    HEBREW_OUTPUT_ASSUMPTION,
+    english_equivalent_words,
+    hebrew_english_equivalent_words,
+    hebrew_tokens,
+    load_prices,
+    workload_cost,
+)
 from hebtax.metrics import (  # noqa: E402
     chars_per_token,
     niqqud_multiplier,
@@ -42,9 +52,12 @@ from hebtax.protocol import (  # noqa: E402
     split_words,
 )
 from hebtax.report import (  # noqa: E402
+    write_context,
+    write_cost,
     write_counts_parquet,
     write_domains,
     write_run_meta,
+    write_scenario,
 )
 from hebtax.tokenizers import load_tokenizer  # noqa: E402
 
@@ -52,8 +65,18 @@ HF_REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 LOADER_HF = "hf"
 LOADER_TIKTOKEN = "tiktoken"
 TABLE_NAME = "domains_m2.csv"
+COST_NAME = "cost_m2.csv"
+CONTEXT_NAME = "context_m2.csv"
+SCENARIO_NAME = "scenario_m2.csv"
 COUNTS_NAME = "counts_per_passage.parquet"
 META_NAME = "run_meta.json"
+TOKENIZER_O200K = "o200k_base"
+TOKENIZER_CL100K = "cl100k_base"
+SCENARIO_FORMULA = (
+    "cost = input_tokens × input_price/1e6 + output_tokens × "
+    "output_price/1e6; hebrew tokens = english-equivalent tokens × R"
+)
+FX_KEYS = ("usd_ils", "fx_source_url", "fx_date")
 SMOKE_DIR = ROOT.joinpath("artifacts", "m2_smoke")
 PASSAGE_DIR = ROOT.joinpath("data", "m2")
 FETCH_COUNTS_NAME = "fetch_counts.json"
@@ -168,11 +191,12 @@ def _parse_args():
     Returns
     -------
     argparse.Namespace
-        ``config``, ``smoke``, and ``output_dir``.
+        ``config``, ``smoke``, ``cost_only``, and ``output_dir``.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--cost-only", action="store_true")
     parser.add_argument("--output-dir")
     return parser.parse_args()
 
@@ -898,11 +922,303 @@ def _count_registry(rows, passages, domain_skips):
     return table_rows, count_columns, skipped, revisions
 
 
+def _m1_ratio_map(m1_table: Path) -> dict:
+    """Return tokenizer id to M1 R and English corpus totals.
+
+    Parameters
+    ----------
+    m1_table : Path
+        Path to ``table_m1.csv``.
+
+    Returns
+    -------
+    dict
+        Tokenizer id to ``R``, ``tokens_en``, and ``words_en``.
+
+    Raises
+    ------
+    SystemExit
+        A counted row is missing R or English totals.
+    """
+    # The default parser can drop the last digit of R.
+    frame = pd.read_csv(m1_table, float_precision="round_trip")
+    ratios = {}
+    for row in frame.itertuples(index=False):
+        if bool(row.skipped):
+            continue
+        tokens_en = float(row.tokens_en)
+        words_en = round(tokens_en / float(row.tokens_per_word_en))
+        ratios[row.id] = {
+            "R": float(row.R),
+            "tokens_en": tokens_en,
+            "words_en": words_en,
+        }
+    if not ratios:
+        raise SystemExit(f"{m1_table} has no counted tokenizer rows")
+    return ratios
+
+
+def _scenario_models(models) -> list:
+    """Return the worked o200k model and one cl100k model when priced.
+
+    Parameters
+    ----------
+    models : list
+        Price-file model rows.
+
+    Returns
+    -------
+    list
+        Scenario model rows.
+
+    Raises
+    ------
+    SystemExit
+        No priced ``o200k_base`` model is listed.
+    """
+    o200k_rows = [
+        row for row in models if row["tokenizer_id"] == TOKENIZER_O200K
+    ]
+    if not o200k_rows:
+        raise SystemExit("no priced o200k_base API model")
+    worked = min(o200k_rows, key=lambda row: float(row["input_per_million"]))
+    chosen = [worked]
+    for row in models:
+        if row["tokenizer_id"] == TOKENIZER_CL100K:
+            chosen.append(row)
+            break
+    return chosen
+
+
+def _cost_row(model, ratio, prices, volumes) -> dict:
+    """Return one cost-table row for the scenario token volumes.
+
+    Parameters
+    ----------
+    model : dict
+        Price-file model row.
+    ratio : float
+        M1 point estimate R.
+    prices : dict
+        Loaded price file.
+    volumes : dict
+        English-equivalent input and output token totals.
+
+    Returns
+    -------
+    dict
+        Cost-table mapping.
+    """
+    english_usd = workload_cost(
+        volumes["english_input"],
+        volumes["english_output"],
+        model["input_per_million"],
+        model["output_per_million"],
+    )
+    hebrew_usd = workload_cost(
+        hebrew_tokens(volumes["english_input"], ratio),
+        hebrew_tokens(volumes["english_output"], ratio),
+        model["input_per_million"],
+        model["output_per_million"],
+    )
+    usd_ils = prices["usd_ils"]
+    return {
+        "api_model": model["api_model"],
+        "tokenizer_id": model["tokenizer_id"],
+        "R": ratio,
+        "input_per_million": model["input_per_million"],
+        "output_per_million": model["output_per_million"],
+        "usd_ils": usd_ils,
+        "english_cost_usd": english_usd,
+        "hebrew_cost_usd": hebrew_usd,
+        "english_cost_ils": english_usd * usd_ils,
+        "hebrew_cost_ils": hebrew_usd * usd_ils,
+        "hebrew_output_assumption": HEBREW_OUTPUT_ASSUMPTION,
+        "price_read_date": prices["read_date"],
+        "source_url": model["source_url"],
+    }
+
+
+def _context_rows(model, m1_row, windows) -> list:
+    """Return context rows for one model and the locked windows.
+
+    Parameters
+    ----------
+    model : dict
+        Price-file model row.
+    m1_row : dict
+        M1 R and English corpus totals.
+    windows : list
+        Token windows, model context then the shared N.
+
+    Returns
+    -------
+    list
+        Context-table mappings.
+    """
+    rows = []
+    seen = set()
+    for n_tokens in windows:
+        if n_tokens in seen:
+            continue
+        seen.add(n_tokens)
+        english_words = english_equivalent_words(
+            n_tokens,
+            m1_row["words_en"],
+            m1_row["tokens_en"],
+        )
+        rows.append({
+            "api_model": model["api_model"],
+            "tokenizer_id": model["tokenizer_id"],
+            "R": m1_row["R"],
+            "n_tokens": n_tokens,
+            "english_words": english_words,
+            "hebrew_english_equivalent_words": (
+                hebrew_english_equivalent_words(
+                    n_tokens,
+                    m1_row["words_en"],
+                    m1_row["tokens_en"],
+                    m1_row["R"],
+                )
+            ),
+            "label": CONTEXT_LABEL,
+        })
+    return rows
+
+
+def _scenario_row(model, ratio, prices, config, volumes) -> dict:
+    """Return one scenario-table row.
+
+    Parameters
+    ----------
+    model : dict
+        Price-file model row.
+    ratio : float
+        M1 point estimate R.
+    prices : dict
+        Loaded price file.
+    config : dict
+        ``m2.yaml`` mapping.
+    volumes : dict
+        English-equivalent input and output token totals.
+
+    Returns
+    -------
+    dict
+        Scenario-table mapping.
+    """
+    cost = _cost_row(model, ratio, prices, volumes)
+    return {
+        "api_model": model["api_model"],
+        "chats_per_month": config["scenario_chats"],
+        "l_in": config["scenario_l_in"],
+        "l_out": config["scenario_l_out"],
+        "R": ratio,
+        "english_input_tokens": volumes["english_input"],
+        "english_output_tokens": volumes["english_output"],
+        "hebrew_input_tokens": hebrew_tokens(volumes["english_input"], ratio),
+        "hebrew_output_tokens": hebrew_tokens(
+            volumes["english_output"],
+            ratio,
+        ),
+        "english_cost_usd": cost["english_cost_usd"],
+        "hebrew_cost_usd": cost["hebrew_cost_usd"],
+        "english_cost_ils": cost["english_cost_ils"],
+        "hebrew_cost_ils": cost["hebrew_cost_ils"],
+        "formula": SCENARIO_FORMULA,
+        "price_read_date": prices["read_date"],
+    }
+
+
+def _write_cost_tables(output_dir, config, m1_table) -> None:
+    """Write cost, context, and scenario tables without recounting domains.
+
+    Parameters
+    ----------
+    output_dir : Path
+        Artifact directory that already holds ``domains_m2.csv``.
+    config : dict
+        ``m2.yaml`` mapping.
+    m1_table : Path
+        Path to the M1 claim table.
+
+    Raises
+    ------
+    SystemExit
+        Domain table or metadata missing, a cost, context, or scenario
+        table already present, price file or an FX key missing, or a
+        priced tokenizer has no M1 R.
+    """
+    table_path = output_dir.joinpath(TABLE_NAME)
+    cost_path = output_dir.joinpath(COST_NAME)
+    if not table_path.is_file():
+        raise SystemExit(f"missing {table_path}")
+    meta_path = output_dir.joinpath(META_NAME)
+    if not meta_path.is_file():
+        raise SystemExit(f"missing {meta_path}")
+    for name in (COST_NAME, CONTEXT_NAME, SCENARIO_NAME):
+        if output_dir.joinpath(name).is_file():
+            raise SystemExit(f"{output_dir.joinpath(name)} already exists")
+    prices_path = _resolve(config["prices"])
+    if not prices_path.is_file():
+        raise SystemExit(f"missing price file {prices_path}")
+    prices = load_prices(prices_path)
+    for key in FX_KEYS:
+        if prices.get(key) in (None, ""):
+            raise SystemExit(f"{prices_path} missing {key}")
+    ratios = _m1_ratio_map(m1_table)
+    volumes = {
+        "english_input": config["scenario_chats"] * config["scenario_l_in"],
+        "english_output": config["scenario_chats"] * config["scenario_l_out"],
+    }
+    cost_rows = []
+    context_rows = []
+    for model in prices["models"]:
+        tokenizer_id = model["tokenizer_id"]
+        if tokenizer_id not in ratios:
+            raise SystemExit(f"{model['api_model']}: no M1 R for {tokenizer_id}")
+        m1_row = ratios[tokenizer_id]
+        cost_rows.append(_cost_row(model, m1_row["R"], prices, volumes))
+        context_rows.extend(
+            _context_rows(
+                model,
+                m1_row,
+                [int(model["context_window"]), int(config["context_n"])],
+            )
+        )
+    scenario_rows = []
+    for model in _scenario_models(prices["models"]):
+        ratio = ratios[model["tokenizer_id"]]["R"]
+        scenario_rows.append(
+            _scenario_row(model, ratio, prices, config, volumes)
+        )
+    git_state = _git_meta()
+    write_cost(cost_path, cost_rows)
+    write_context(output_dir.joinpath(CONTEXT_NAME), context_rows)
+    write_scenario(output_dir.joinpath(SCENARIO_NAME), scenario_rows)
+    # git_hash stays the domain run's commit; the cost run records its own.
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["cost_git_hash"], meta["cost_git_dirty"] = git_state
+    meta["price_file"] = config.get("prices")
+    for key in FX_KEYS:
+        meta[key] = prices[key]
+    write_run_meta(meta_path, meta)
+    print(f"wrote cost tables in {output_dir}")
+
+
 def main() -> None:
     """Run the M2 domain count and write the artifact folder."""
     started = time.perf_counter()
     args = _parse_args()
     config = _load_yaml(_resolve(args.config))
+    if args.cost_only:
+        if args.smoke:
+            raise SystemExit("--cost-only cannot be combined with --smoke")
+        m1_table = _resolve(config["m1_table"])
+        if not m1_table.is_file():
+            raise SystemExit(f"missing M1 claim table {m1_table}")
+        _write_cost_tables(_output_dir(args, config), config, m1_table)
+        return
     registry = _load_yaml(_resolve(config["tokenizers"]))
     rows = registry.get("tokenizers")
     if not isinstance(rows, list):

@@ -1,7 +1,7 @@
 tokenizers: configs/tokenizers.yaml
 data: configs/data.yaml
 m1_table: artifacts/m1_final/table_m1.csv
-prices: configs/prices_YYYY-MM-DD.yaml
+prices: configs/prices_2026-12-24.yaml
 seed: 0
 n_passages: 200
 min_chars: 200
@@ -10,4 +10,4 @@ context_n: 8192
 scenario_chats: 1000000
 scenario_l_in: 400
 scenario_l_out: 200
-output_dir: artifacts/m2
+output_dir: artifacts/m2_final
