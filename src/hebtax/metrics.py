@@ -22,6 +22,12 @@ tokens_per_word
     ``Σ tokens / Σ words``.
 chars_per_token
     ``Σ chars / Σ tokens``. Also used for bytes per token.
+tokens_per_char
+    ``Σ tokens / Σ chars``. Reciprocal of ``chars_per_token``.
+domain_ratio
+    Refuse a Hebrew/English ratio on one native domain.
+niqqud_multiplier
+    ``Σ tokens_niqqud / Σ tokens_plain`` on paired passages.
 split_word_share
     Share of words whose overlap count is at least 2.
 rate
@@ -564,6 +570,69 @@ def chars_per_token(n_chars, tokens) -> float:
         Characters or bytes per token.
     """
     return _ratio_of_totals(n_chars, tokens, "n_chars", "tokens")
+
+
+def tokens_per_char(tokens, n_chars) -> float:
+    """Return ``Σ tokens / Σ chars``.
+
+    Parameters
+    ----------
+    tokens
+        Token count, or counts to sum.
+    n_chars
+        Character count, or counts to sum.
+
+    Returns
+    -------
+    float
+        Tokens per character.
+    """
+    return _ratio_of_totals(tokens, n_chars, "tokens", "n_chars")
+
+
+def domain_ratio(tokens) -> float:
+    """Refuse a Hebrew/English ratio on one native domain slice.
+
+    Parameters
+    ----------
+    tokens
+        Token counts for one Hebrew domain. Unused except as the
+        refused input.
+
+    Returns
+    -------
+    float
+        Never returns.
+
+    Raises
+    ------
+    ValueError
+        Always. Domain slices are not parallel.
+    """
+    raise ValueError("domain slice is not parallel")
+
+
+def niqqud_multiplier(tokens_niqqud, tokens_plain) -> float:
+    """Return ``Σ tokens_niqqud / Σ tokens_plain``.
+
+    Parameters
+    ----------
+    tokens_niqqud
+        Niqqud token counts, one per paired passage.
+    tokens_plain
+        Plain encyclopedic token counts, same order.
+
+    Returns
+    -------
+    float
+        Corpus niqqud multiplier. This is not a Hebrew/English ratio.
+    """
+    return _ratio_of_totals(
+        tokens_niqqud,
+        tokens_plain,
+        "tokens_niqqud",
+        "tokens_plain",
+    )
 
 
 def split_word_share(tokens_per_word) -> float:

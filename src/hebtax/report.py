@@ -1,4 +1,4 @@
-"""M1 table, pair, ablation, parquet, metadata, and figure writers.
+"""M1 table, pair, ablation, parquet, metadata, figure, and M2 domain writers.
 
 Exports
 -------
@@ -8,6 +8,8 @@ write_pairs
     Write ``pairs_m1.csv``.
 write_ablations
     Write ``ablations_m1.csv``.
+write_domains
+    Write ``domains_m2.csv``.
 write_counts_parquet
     Write id and count columns. A ``text`` column is refused.
 write_run_meta
@@ -20,6 +22,10 @@ PAIR_COLUMNS
     Pair-table column order.
 ABLATION_COLUMNS
     Ablation-table column order.
+DOMAIN_COLUMNS
+    Domain-table column order.
+DOMAIN_COUNT_COLUMNS
+    Domain-table columns written as whole numbers.
 """
 
 import json
@@ -72,6 +78,33 @@ PAIR_COLUMNS = (
     "verdict",
 )
 ABLATION_COLUMNS = ("id", "ablation", "R", "delta_R")
+DOMAIN_COLUMNS = (
+    "domain",
+    "id",
+    "family",
+    "pair_with",
+    "skipped",
+    "skip_reason",
+    "n_passages",
+    "tokens",
+    "chars",
+    "words",
+    "tokens_per_char",
+    "tokens_per_word",
+    "chars_per_token",
+    "split_word_share",
+    "round_trip_fail",
+    "offset_align_fail",
+    "niqqud_multiplier",
+)
+DOMAIN_COUNT_COLUMNS = (
+    "n_passages",
+    "tokens",
+    "chars",
+    "words",
+    "round_trip_fail",
+    "offset_align_fail",
+)
 RATIO_LINE = 1.0
 RATIO_FIGURE = "ratio_ci.png"
 SENTENCE_FIGURE = "sentence_ratio.png"
@@ -131,6 +164,22 @@ def write_ablations(path, rows) -> None:
         Ablation mappings.
     """
     _write_csv(path, rows, ABLATION_COLUMNS)
+
+
+def write_domains(path, rows) -> None:
+    """Write the M2 domain table.
+
+    Parameters
+    ----------
+    path
+        Destination path for ``domains_m2.csv``.
+    rows
+        One mapping per domain and tokenizer.
+    """
+    frame = pd.DataFrame(list(rows), columns=list(DOMAIN_COLUMNS))
+    # A skipped row has empty counts; a nullable type keeps the rest whole.
+    count_types = {name: "Int64" for name in DOMAIN_COUNT_COLUMNS}
+    frame.astype(count_types).to_csv(path, index=False)
 
 
 def write_counts_parquet(path, frame) -> None:
