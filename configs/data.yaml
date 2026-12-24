@@ -16,3 +16,44 @@ native:
   license: "CC BY-SA 3.0 and GFDL (HF card for 20231101.he)"
   split: train
   seed: 0
+domains:
+  seed: 0
+  n_passages: 200
+  min_chars: 200
+  max_chars: 800
+  encyclopedic:
+    source: native
+  news:
+    dump: hewikinews-20261201-pages-articles.xml.bz2
+    url: "https://dumps.wikimedia.org/hewikinews/20261201/hewikinews-20261201-pages-articles.xml.bz2"
+    checksum_url: "https://dumps.wikimedia.org/hewikinews/20261201/hewikinews-20261201-sha1sums.txt"
+    dump_date: "2026-12-01"
+    sha1: "7d97cc271ca02e10672821f4d00928ed3e523b23"
+    license: CC BY 4.0
+    namespace: 0
+  legal:
+    repo: gkour/israeli_law
+    revision: "5f3bc03e4382b3a31c61d6f55657e5e208c705c4"
+    license: CC BY-SA 4.0
+    file: israeli_laws.jsonl
+  medical:
+    source: native
+    ids_file: configs/m2_medical_ids.txt
+    categories:
+      - "קטגוריה:רפואה"
+      - "קטגוריה:בריאות"
+    query_date: "2026-12-23"
+  conversational:
+    dump: hewiki-20261201-pages-meta-current.xml.bz2
+    url: "https://dumps.wikimedia.org/hewiki/20261201/hewiki-20261201-pages-meta-current.xml.bz2"
+    checksum_url: "https://dumps.wikimedia.org/hewiki/20261201/hewiki-20261201-sha1sums.txt"
+    dump_date: "2026-12-01"
+    sha1: "197fcea379bded8526c20330bc417070bdc17dc2"
+    license: CC BY-SA
+    namespace: 1
+  code_mixed:
+    source: native
+  niqqud:
+    repo: dicta-il/dictabert-large-char-menaked
+    revision: "4dfc20b94565d7868e1c8c00bf039d38c071a062"
+    license: CC BY 4.0

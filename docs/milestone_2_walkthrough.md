@@ -135,6 +135,12 @@ controlled niqqud path.
 10^3 content pages, and Wikimedia "good article" counts are lower. The
 news slice may land under 200. That shortfall is a recorded result.
 
+**2026-12-23, legal templates.** Law-reference templates keep their display
+text; every other template is still stripped. Stripping them all left
+sentences with missing references: 191 of the 200 legal passages started
+with stray punctuation. Decided before any claim encode. The
+publication-citation block (`ח:פתיח-התחלה` to `ח:סוגר`) is removed whole.
+
 ---
 
 ## 3. What M2 inherits
